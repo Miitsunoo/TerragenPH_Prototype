@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:terragen_ph/main.dart';
+import 'package:terragen_ph/site_data.dart';
 
 Future<void> _pumpUntilSignIn(WidgetTester tester) async {
   for (
@@ -21,7 +22,9 @@ void main() {
   });
 
   testWidgets('Sign-in opens the map and app sections', (tester) async {
-    await tester.pumpWidget(const TerraGenPHApp());
+    await tester.pumpWidget(
+      const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
+    );
     await _pumpUntilSignIn(tester);
 
     expect(find.text('Find the corner\nworth opening on.'), findsOneWidget);

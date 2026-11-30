@@ -70,6 +70,9 @@ class SiteScorer {
     required List<double> customWeights,
   }) {
     final reach = schoolRadiusMeters / metersPerCell + 0.6;
+    final competitionReach =
+        reach * city.scoringSettings.competitionReachFactor;
+    final lotReach = 1.1 * city.scoringSettings.lotReachMeters / 400;
     final cells = <_RawCell>[];
     for (var y = 0; y < gridRows; y++) {
       for (var x = 0; x < gridColumns; x++) {
@@ -88,8 +91,8 @@ class SiteScorer {
             zone: zone,
             raw: [
               _influence(city.schools, center, reach) + 0.02,
-              _influence(city.businesses, center, reach * 0.9) + 0.02,
-              _influence(city.lots, center, 1.1) + 0.02,
+              _influence(city.businesses, center, competitionReach) + 0.02,
+              _influence(city.lots, center, lotReach) + 0.02,
             ],
           ),
         );

@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
+
+import 'firebase_options.dart';
 
 class CityData {
   const CityData({
@@ -11,6 +15,7 @@ class CityData {
     required this.schools,
     required this.businesses,
     required this.lots,
+    required this.scoringSettings,
   });
 
   final MapProjection projection;
@@ -18,8 +23,41 @@ class CityData {
   final List<CityPoint> schools;
   final List<FoodBusiness> businesses;
   final List<CommercialLot> lots;
+  final MobileScoringSettings scoringSettings;
 
   static Future<CityData> load() async {
+    final bundled = await loadBundled();
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
+    final snapshot = await FirebaseFirestore.instance
+        .collection('publicData')
+        .doc('mobileBootstrap')
+        .get();
+    if (!snapshot.exists) {
+      throw StateError(
+        'The website has not synced data to Firebase yet. '
+        'Sign in to the website admin portal and sync mobile data.',
+      );
+    }
+    final payload = snapshot.data()?['payload'];
+    if (payload is! String) {
+      throw const FormatException(
+        'Firebase mobile data has an invalid payload.',
+      );
+    }
+    final decoded = jsonDecode(payload);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException(
+        'Firebase mobile data must be a JSON object.',
+      );
+    }
+    return bundled.withRemoteData(decoded);
+  }
+
+  static Future<CityData> loadBundled() async {
     final json = jsonDecode(
       await rootBundle.loadString('assets/city_data.json'),
     ) as Map<String, dynamic>;
@@ -44,8 +82,161 @@ class CityData {
           .cast<Map<String, dynamic>>()
           .map((item) => CommercialLot.fromJson(item, projection))
           .toList(),
+      scoringSettings: const MobileScoringSettings.defaults(),
     );
   }
+
+  CityData withRemoteData(Map<String, dynamic> data) {
+    final map = _asMap(data['map'], 'map');
+    final centers = <int, _RemoteBarangayCenter>{};
+    final barangayIdsByCell = <String, int>{};
+    for (final value in _asList(map['barangays'], 'map.barangays')) {
+      final item = _asMap(value, 'map.barangays[]');
+      final id = _asInt(item['id'], 'barangay.id');
+      if (centers.containsKey(id)) {
+        throw FormatException('Duplicate barangay ID in website data: $id');
+      }
+      final remoteName = _asString(item['name'], 'barangay.name');
+      final local = _findBarangay(remoteName);
+      if (local == null) {
+        throw FormatException('Unknown barangay in website data: $remoteName');
+      }
+      centers[id] = _RemoteBarangayCenter(
+        name: local.name,
+        x: _asDouble(item['centerX'], 'barangay.centerX'),
+        y: _asDouble(item['centerY'], 'barangay.centerY'),
+        location: local.centroid,
+      );
+    }
+    if (centers.length != barangays.length ||
+        centers.values.map((center) => center.name).toSet().length !=
+            barangays.length) {
+      throw FormatException(
+        'Expected ${barangays.length} barangays from the website; '
+        'received ${centers.length}.',
+      );
+    }
+    for (final value in _asList(map['gridCells'], 'map.gridCells')) {
+      final item = _asMap(value, 'map.gridCells[]');
+      final x = _asInt(item['x'], 'gridCell.x');
+      final y = _asInt(item['y'], 'gridCell.y');
+      final barangayId = _asInt(item['barangayId'], 'gridCell.barangayId');
+      if (!centers.containsKey(barangayId)) {
+        throw FormatException('Grid cell references an unknown barangay ID.');
+      }
+      barangayIdsByCell['$x-$y'] = barangayId;
+    }
+
+    CityPoint makePoint(Map<String, dynamic> item, String path) {
+      final x = _asDouble(item['x'], '$path.x');
+      final y = _asDouble(item['y'], '$path.y');
+      final rawBarangayId = item['barangayId'];
+      final barangayId = rawBarangayId is num
+          ? rawBarangayId.toInt()
+          : barangayIdsByCell['${x.floor()}-${y.floor()}'];
+      final center = barangayId == null ? null : centers[barangayId];
+      if (center == null) {
+        throw FormatException(
+          '$path does not map to a known website barangay or grid cell.',
+        );
+      }
+      final location =
+          center.location +
+          Offset(
+            (x - center.x) * 250 * projection.scale,
+            (y - center.y) * 250 * projection.scale,
+          );
+      return CityPoint(
+        id: _asInt(item['id'], '$path.id').toString(),
+        name: _asString(item['name'], '$path.name'),
+        barangay: center.name,
+        location: location,
+        cellX: location.dx / gridCellSize,
+        cellY: location.dy / gridCellSize,
+      );
+    }
+
+    final remoteSchools = _asList(
+      data['schools'],
+      'schools',
+    ).map((item) => makePoint(_asMap(item, 'schools[]'), 'schools[]')).toList();
+    final remoteBusinesses = _asList(data['foodStores'], 'foodStores').map((
+      value,
+    ) {
+      final item = _asMap(value, 'foodStores[]');
+      final point = makePoint(item, 'foodStores[]');
+      return FoodBusiness(
+        id: point.id,
+        name: point.name,
+        barangay: point.barangay,
+        location: point.location,
+        cellX: point.cellX,
+        cellY: point.cellY,
+        type: 'Food store',
+      );
+    }).toList();
+    final remoteLots = _asList(data['listings'], 'listings').map((value) {
+      final item = _asMap(value, 'listings[]');
+      final base = makePoint({...item, 'name': item['type']}, 'listings[]');
+      final features = _asList(item['features'], 'listings[].features')
+          .map((feature) => _asString(feature, 'listings[].features[]'))
+          .join(', ');
+      return CommercialLot(
+        id: base.id,
+        name: base.name,
+        barangay: base.barangay,
+        location: base.location,
+        cellX: base.cellX,
+        cellY: base.cellY,
+        type: _asString(item['type'], 'listings[].type'),
+        areaSqm: _asDouble(item['areaSqm'], 'listings[].areaSqm').round(),
+        rentPerMonth: _asDouble(
+          item['monthlyRent'],
+          'listings[].monthlyRent',
+        ).round(),
+        owner: _asString(item['businessName'], 'listings[].businessName'),
+        feature: features,
+      );
+    }).toList();
+
+    return CityData(
+      projection: projection,
+      barangays: barangays,
+      schools: remoteSchools,
+      businesses: remoteBusinesses,
+      lots: remoteLots,
+      scoringSettings: MobileScoringSettings.fromRemote(
+        _asMap(
+          _asMap(data['scoring'], 'scoring')['spatial'],
+          'scoring.spatial',
+        ),
+      ),
+    );
+  }
+
+  Barangay? _findBarangay(String remoteName) {
+    final normalized = _normalizeBarangay(remoteName);
+    for (final barangay in barangays) {
+      if (_normalizeBarangay(barangay.name) == normalized) {
+        return barangay;
+      }
+    }
+    final aliases = <String, String>{
+      'hentdeleon': 'gentdeleon',
+      'vientereales': 'veintereales',
+    };
+    final canonical = aliases[normalized] ?? normalized;
+    for (final barangay in barangays) {
+      final local = _normalizeBarangay(barangay.name);
+      if ((aliases[local] ?? local) == canonical) {
+        return barangay;
+      }
+    }
+    return null;
+  }
+
+  String _normalizeBarangay(String value) =>
+      value.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
 
   String? barangayAt(Offset point) {
     for (final barangay in barangays) {
@@ -55,6 +246,90 @@ class CityData {
     }
     return null;
   }
+}
+
+class MobileScoringSettings {
+  const MobileScoringSettings({
+    required this.mode,
+    required this.customWeights,
+    required this.schoolReachMeters,
+    required this.competitionReachFactor,
+    required this.lotReachMeters,
+  });
+
+  const MobileScoringSettings.defaults()
+    : mode = 'entropy',
+      customWeights = const [40, 30, 30],
+      schoolReachMeters = 500,
+      competitionReachFactor = 0.9,
+      lotReachMeters = 400;
+
+  final String mode;
+  final List<int> customWeights;
+  final double schoolReachMeters;
+  final double competitionReachFactor;
+  final double lotReachMeters;
+
+  factory MobileScoringSettings.fromRemote(Map<String, dynamic> json) {
+    final custom = _asList(json['custom'], 'scoring.spatial.custom');
+    if (custom.length != 3) {
+      throw const FormatException(
+        'Website scoring settings must have three custom weights.',
+      );
+    }
+    return MobileScoringSettings(
+      mode: _asString(json['mode'], 'scoring.spatial.mode'),
+      customWeights: custom
+          .map((value) => _asDouble(value, 'scoring.spatial.custom[]').round())
+          .toList(),
+      schoolReachMeters: _asDouble(json['radius'], 'scoring.spatial.radius'),
+      competitionReachFactor: _asDouble(
+        json['compFactor'],
+        'scoring.spatial.compFactor',
+      ),
+      lotReachMeters: _asDouble(json['lotReach'], 'scoring.spatial.lotReach'),
+    );
+  }
+}
+
+class _RemoteBarangayCenter {
+  const _RemoteBarangayCenter({
+    required this.name,
+    required this.x,
+    required this.y,
+    required this.location,
+  });
+
+  final String name;
+  final double x;
+  final double y;
+  final Offset location;
+}
+
+Map<String, dynamic> _asMap(Object? value, String path) {
+  if (value is Map<String, dynamic>) return value;
+  throw FormatException('$path must be an object.');
+}
+
+List<dynamic> _asList(Object? value, String path) {
+  if (value is List<dynamic>) return value;
+  throw FormatException('$path must be a list.');
+}
+
+String _asString(Object? value, String path) {
+  if (value is String) return value;
+  throw FormatException('$path must be a string.');
+}
+
+int _asInt(Object? value, String path) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  throw FormatException('$path must be a number.');
+}
+
+double _asDouble(Object? value, String path) {
+  if (value is num) return value.toDouble();
+  throw FormatException('$path must be a number.');
 }
 
 class MapProjection {
@@ -111,6 +386,34 @@ class Barangay {
   final bool isLarge;
   final Offset label;
   final List<List<Offset>> rings;
+
+  Offset get centroid {
+    var weightedX = 0.0;
+    var weightedY = 0.0;
+    var totalArea = 0.0;
+    for (final ring in rings) {
+      if (ring.length < 3) continue;
+      var twiceArea = 0.0;
+      var centerX = 0.0;
+      var centerY = 0.0;
+      for (var i = 0; i < ring.length; i++) {
+        final current = ring[i];
+        final next = ring[(i + 1) % ring.length];
+        final cross = current.dx * next.dy - next.dx * current.dy;
+        twiceArea += cross;
+        centerX += (current.dx + next.dx) * cross;
+        centerY += (current.dy + next.dy) * cross;
+      }
+      if (twiceArea == 0) continue;
+      final area = twiceArea.abs() / 2;
+      weightedX += centerX / (3 * twiceArea) * area;
+      weightedY += centerY / (3 * twiceArea) * area;
+      totalArea += area;
+    }
+    return totalArea == 0
+        ? label
+        : Offset(weightedX / totalArea, weightedY / totalArea);
+  }
 
   factory Barangay.fromJson(
     Map<String, dynamic> json,

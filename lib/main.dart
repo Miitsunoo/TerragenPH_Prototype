@@ -24,8 +24,12 @@ void main() {
   runApp(const TerraGenPHApp());
 }
 
+typedef CityDataLoader = Future<CityData> Function();
+
 class TerraGenPHApp extends StatelessWidget {
-  const TerraGenPHApp({super.key});
+  const TerraGenPHApp({super.key, this.cityDataLoader = CityData.load});
+
+  final CityDataLoader cityDataLoader;
 
   @override
   Widget build(BuildContext context) {
@@ -97,13 +101,15 @@ class TerraGenPHApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const _BootstrapPage(),
+      home: _BootstrapPage(cityDataLoader: cityDataLoader),
     );
   }
 }
 
 class _BootstrapPage extends StatefulWidget {
-  const _BootstrapPage();
+  const _BootstrapPage({required this.cityDataLoader});
+
+  final CityDataLoader cityDataLoader;
 
   @override
   State<_BootstrapPage> createState() => _BootstrapPageState();
@@ -115,7 +121,7 @@ class _BootstrapPageState extends State<_BootstrapPage> {
   @override
   void initState() {
     super.initState();
-    _cityFuture = CityData.load();
+    _cityFuture = widget.cityDataLoader();
   }
 
   @override
@@ -146,7 +152,7 @@ class _BootstrapPageState extends State<_BootstrapPage> {
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: () => setState(() {
-                        _cityFuture = CityData.load();
+                        _cityFuture = widget.cityDataLoader();
                       }),
                       child: const Text('Try again'),
                     ),
@@ -575,6 +581,14 @@ class _AppHomePageState extends State<_AppHomePage> {
   @override
   void initState() {
     super.initState();
+    _schoolRadius = widget.city.scoringSettings.schoolReachMeters;
+    _useEntropy = widget.city.scoringSettings.mode == 'entropy';
+    _customWeights.setAll(
+      0,
+      widget.city.scoringSettings.customWeights.map(
+        (weight) => weight.toDouble(),
+      ),
+    );
     _result = SiteScorer(widget.city).compute(
       schoolRadiusMeters: _schoolRadius,
       useEntropy: _useEntropy,
@@ -1161,7 +1175,7 @@ class _MapPageState extends State<_MapPage> {
                                 Text(
                                   '${nearby(widget.city.schools, countReach)} schools · '
                                   '${nearby(widget.city.businesses, countReach)} food stores · '
-                                  '${nearby(widget.city.lots, 1.1)} open lots',
+                                  '${nearby(widget.city.lots, 1.1 * widget.city.scoringSettings.lotReachMeters / 400)} open lots',
                                   style: const TextStyle(
                                     color: mute,
                                     fontSize: 12,

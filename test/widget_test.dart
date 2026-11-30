@@ -1,19 +1,47 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:terragen_ph/main.dart';
 
-void main() {
-  testWidgets('App loads successfully', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const TerraGenPHApp());
+Future<void> _pumpUntilSignIn(WidgetTester tester) async {
+  for (
+    var attempt = 0;
+    attempt < 50 &&
+        find.widgetWithText(FilledButton, 'Sign in').evaluate().isEmpty;
+    attempt++
+  ) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
+}
 
-    // Verify that the app title appears.
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('Sign-in opens the map and app sections', (tester) async {
+    await tester.pumpWidget(const TerraGenPHApp());
+    await _pumpUntilSignIn(tester);
+
+    expect(find.text('Find the corner\nworth opening on.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
     expect(find.text('TerraGenPH'), findsOneWidget);
+    expect(find.text('Valenzuela City · 33 barangays'), findsOneWidget);
+    expect(find.text('Top pick in Valenzuela'), findsOneWidget);
+
+    await tester.tap(find.text('Ranking').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Best blocks'), findsOneWidget);
+
+    await tester.tap(find.text('Model').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('How scores work'), findsOneWidget);
+    expect(find.text('Auto (Entropy)'), findsOneWidget);
   });
 }

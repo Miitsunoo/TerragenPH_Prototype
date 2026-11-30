@@ -1,17 +1,17 @@
-# terragen_ph
+# TerraGenPH
 
-A new Flutter project.
+TerraGenPH is a Flutter prototype for comparing food storefront locations in
+Valenzuela City. It includes a heatmap of scored city blocks, barangay rankings,
+adjustable site-scoring priorities, saved locations, and nearby commercial-space
+listings.
 
-## Getting Started
+The map boundaries and sample school, business, and lot records are bundled in
+`assets/city_data.json`. The point-of-interest records are prototype data, not
+verified city-office listings.
 
-This project is a starting point for a Flutter application.
+Run the app with `flutter run`. The demo sign-in is:
 
-A few resources to get you started if this is your first Flutter project:
+- Email: `maria.santos@gmail.com`
+- Password: `password`
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Run the tests with `flutter test`.

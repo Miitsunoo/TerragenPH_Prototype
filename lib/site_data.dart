@@ -224,6 +224,7 @@ class CityData {
     final aliases = <String, String>{
       'hentdeleon': 'gentdeleon',
       'vientereales': 'veintereales',
+      'polo': 'pulo',
     };
     final canonical = aliases[normalized] ?? normalized;
     for (final barangay in barangays) {

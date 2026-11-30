@@ -44,6 +44,7 @@ void main() {
         final name = switch (barangay.name) {
           'Gen. T. de Leon' => 'Hen. T. de Leon',
           'Veinte Reales' => 'Viente Reales',
+          'Pulo' => 'Polo',
           _ => barangay.name,
         };
         return {'id': index + 1, 'name': name, 'centerX': 20, 'centerY': 20};

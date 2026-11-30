@@ -1,0 +1,1 @@
+{"flutter":{"platforms":{"android":{"default":{"projectId":"terragenph","appId":"1:649159698138:android:88e4d6c744c522be45e7e3","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"terragenph","configurations":{"android":"1:649159698138:android:88e4d6c744c522be45e7e3","ios":"1:649159698138:ios:911c7b113393243e45e7e3"}}}}}}

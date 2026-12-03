@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'business_profile.dart';
 import 'site_data.dart';
 
 class SiteCell {
@@ -13,6 +14,9 @@ class SiteCell {
     required this.score,
     required this.heat,
     required this.closeness,
+    this.fit = 1.0,
+    this.openHeat = 0,
+    this.distanceBlocks = 0,
   });
 
   final int x;
@@ -24,6 +28,24 @@ class SiteCell {
   final double heat;
   final double closeness;
 
+  /// 0..1 — how close this block is to the user's preferred barangay.
+  /// Always 1 when no preferred location was given.
+  final double fit;
+
+  /// 0..1 — the block's heat if no preferred barangay had been chosen. Equal
+  /// to [heat] when there is no preferred location.
+  final double openHeat;
+
+  /// Straight-line distance, in grid blocks, to the preferred barangay.
+  /// 0 inside it and when no preferred location was given.
+  final double distanceBlocks;
+
+  /// The block's score across the whole city, ignoring the preferred barangay.
+  int get openScore => (openHeat * 100).round();
+
+  /// Approximate distance to the preferred barangay in kilometres.
+  double get distanceKm => distanceBlocks * metersPerCell / 1000;
+
   String get id => '$x-$y';
   String get blockName => '${String.fromCharCode(65 + x)}${y + 1}';
 }
@@ -33,17 +55,63 @@ class ScoringResult {
     required this.cells,
     required this.weights,
     required this.entropy,
+    this.focusBarangay,
   });
 
   final List<SiteCell> cells;
   final List<double> weights;
   final List<double> entropy;
 
+  /// The preferred barangay the heatmap was focused on, if any.
+  final String? focusBarangay;
+
   SiteCell? cell(String id) {
     for (final candidate in cells) {
       if (candidate.id == id) return candidate;
     }
     return null;
+  }
+
+  /// Best blocks inside the preferred barangay. When the barangay has no block
+  /// of its own, the blocks closest to it come first instead. Empty when no
+  /// preferred location was given.
+  List<SiteCell> preferredPicks({int limit = 5}) {
+    final focus = focusBarangay;
+    if (focus == null) return const [];
+    final inside = cells.where((cell) => cell.zone == focus).toList();
+    if (inside.isNotEmpty) {
+      inside.sort((a, b) => b.score.compareTo(a.score));
+      return inside.take(limit).toList();
+    }
+    return rank().take(limit).toList();
+  }
+
+  /// Other locations worth considering outside the preferred barangay.
+  ///
+  /// Ranked by their city-wide score ([SiteCell.openScore]) rather than the
+  /// dimmed score used on the heatmap, at most one block per barangay so the
+  /// options are spread out, and only blocks that score at least [minScore].
+  /// Empty when no preferred location was given.
+  List<SiteCell> alternatives({int limit = 5, int minScore = 40}) {
+    final focus = focusBarangay;
+    if (focus == null) return const [];
+    final candidates = cells
+        .where((cell) => cell.zone != focus && cell.openScore >= minScore)
+        .toList()
+      ..sort((a, b) {
+        final byScore = b.openScore.compareTo(a.openScore);
+        return byScore != 0
+            ? byScore
+            : a.distanceBlocks.compareTo(b.distanceBlocks);
+      });
+    final seen = <String>{};
+    final picks = <SiteCell>[];
+    for (final cell in candidates) {
+      if (!seen.add(cell.zone)) continue;
+      picks.add(cell);
+      if (picks.length == limit) break;
+    }
+    return picks;
   }
 
   List<SiteCell> rank({bool byLots = false, String barangay = ''}) {
@@ -68,11 +136,22 @@ class SiteScorer {
     required double schoolRadiusMeters,
     required bool useEntropy,
     required List<double> customWeights,
+    BusinessProfile? profile,
   }) {
     final reach = schoolRadiusMeters / metersPerCell + 0.6;
     final competitionReach =
         reach * city.scoringSettings.competitionReachFactor;
     final lotReach = 1.1 * city.scoringSettings.lotReachMeters / 400;
+    final activeProfile = profile;
+    final double Function(CityPoint)? competitorWeightOf = activeProfile == null
+        ? null
+        : (point) => activeProfile.competitorWeight(
+            point is FoodBusiness ? point.type : '',
+          );
+    final double Function(CityPoint)? lotWeightOf = activeProfile == null
+        ? null
+        : (point) =>
+              activeProfile.lotWeight(point is CommercialLot ? point.type : '');
     final cells = <_RawCell>[];
     for (var y = 0; y < gridRows; y++) {
       for (var x = 0; x < gridColumns; x++) {
@@ -91,8 +170,14 @@ class SiteScorer {
             zone: zone,
             raw: [
               _influence(city.schools, center, reach) + 0.02,
-              _influence(city.businesses, center, competitionReach) + 0.02,
-              _influence(city.lots, center, lotReach) + 0.02,
+              _influence(
+                    city.businesses,
+                    center,
+                    competitionReach,
+                    competitorWeightOf,
+                  ) +
+                  0.02,
+              _influence(city.lots, center, lotReach, lotWeightOf) + 0.02,
             ],
           ),
         );
@@ -103,9 +188,12 @@ class SiteScorer {
     }
 
     final entropy = List<double>.filled(3, 0);
-    final weights = useEntropy
+    final baseWeights = useEntropy
         ? _entropyWeights(cells, entropy)
         : _normalizedWeights(customWeights);
+    final weights = profile == null
+        ? baseWeights
+        : _profileWeights(baseWeights, profile);
     final norms = List<double>.generate(
       3,
       (factor) => math.sqrt(
@@ -148,9 +236,26 @@ class SiteScorer {
       return _max(column) - _min(column);
     });
 
+    final baseHeat = List<double>.generate(
+      cells.length,
+      (index) => high == low ? 0.0 : (closeness[index] - low) / (high - low),
+    );
+    final focus = profile != null && profile.hasLocation
+        ? profile.barangay
+        : null;
+    final distances = focus == null
+        ? List<double>.filled(cells.length, 0)
+        : _focusDistances(cells, focus);
+    final fits = [for (final distance in distances) _fitFor(distance)];
+    final heats = focus == null
+        ? baseHeat
+        : _focusHeat(baseHeat, fits, [
+            for (final cell in cells) cell.zone == focus,
+          ]);
+
     final scoredCells = List<SiteCell>.generate(cells.length, (index) {
       final raw = cells[index].raw;
-      final heat = high == low ? 0.0 : (closeness[index] - low) / (high - low);
+      final heat = heats[index];
       return SiteCell(
         x: cells[index].x,
         y: cells[index].y,
@@ -168,27 +273,118 @@ class SiteScorer {
         score: (heat * 100).round(),
         heat: heat,
         closeness: closeness[index],
+        fit: fits[index],
+        openHeat: baseHeat[index],
+        distanceBlocks: distances[index],
       );
     });
     return ScoringResult(
       cells: scoredCells,
       weights: weights,
       entropy: entropy,
+      focusBarangay: focus,
     );
   }
 
   static double _influence(
     List<CityPoint> points,
     Offset center,
-    double radius,
-  ) {
+    double radius, [
+    double Function(CityPoint point)? weightOf,
+  ]) {
     return points.fold<double>(0, (sum, point) {
       final distance = math.sqrt(
         math.pow(point.cellX - center.dx, 2) +
             math.pow(point.cellY - center.dy, 2),
       );
-      return sum + math.exp(-math.pow(distance / radius, 2));
+      final weight = weightOf == null ? 1.0 : weightOf(point);
+      return sum + weight * math.exp(-math.pow(distance / radius, 2));
     });
+  }
+
+  /// Scales the school-proximity weight by how much the product depends on
+  /// students, then re-normalizes so the weights still total 1.
+  static List<double> _profileWeights(
+    List<double> weights,
+    BusinessProfile profile,
+  ) {
+    final adjusted = [
+      weights[0] * profile.schoolWeightFactor,
+      weights[1],
+      weights[2],
+    ];
+    final total = adjusted.fold<double>(0, (sum, value) => sum + value);
+    return adjusted.map((value) => value / total).toList();
+  }
+
+  static const double _fadeBlocks = 2.5;
+
+  /// 1 inside the preferred barangay, fading with distance (in grid blocks).
+  static double _fitFor(double distanceBlocks) =>
+      math.exp(-math.pow(distanceBlocks / _fadeBlocks, 2)).toDouble();
+
+  /// Distance in grid blocks from each cell to the preferred barangay.
+  /// Barangays too small to contain a block centre are anchored at their label.
+  List<double> _focusDistances(List<_RawCell> cells, String barangayName) {
+    final anchors = <Offset>[
+      for (final cell in cells)
+        if (cell.zone == barangayName) Offset(cell.x + 0.5, cell.y + 0.5),
+    ];
+    if (anchors.isEmpty) {
+      for (final barangay in city.barangays) {
+        if (barangay.name == barangayName) {
+          anchors.add(
+            Offset(
+              barangay.label.dx / gridCellSize,
+              barangay.label.dy / gridCellSize,
+            ),
+          );
+        }
+      }
+    }
+    if (anchors.isEmpty) return List<double>.filled(cells.length, 0);
+    return cells.map((cell) {
+      final center = Offset(cell.x + 0.5, cell.y + 0.5);
+      var nearest = double.infinity;
+      for (final anchor in anchors) {
+        final distance = (anchor - center).distance;
+        if (distance < nearest) nearest = distance;
+      }
+      return nearest;
+    }).toList();
+  }
+
+  /// Focuses the heat on the preferred barangay.
+  ///
+  /// When the barangay contains blocks, its best block is the top pick (100)
+  /// and the other blocks in it are scored relative to that one. Blocks
+  /// outside it stay on the map but are held below 60 and fade with distance.
+  /// A barangay too small to hold a block centre falls back to a smooth
+  /// distance blend, so the nearest blocks come out on top.
+  static List<double> _focusHeat(
+    List<double> heat,
+    List<double> fits,
+    List<bool> inZone,
+  ) {
+    var zoneBest = 0.0;
+    for (var i = 0; i < heat.length; i++) {
+      if (inZone[i] && heat[i] > zoneBest) zoneBest = heat[i];
+    }
+    if (zoneBest > 0) {
+      return List<double>.generate(heat.length, (i) {
+        final relative = heat[i] / zoneBest;
+        if (inZone[i]) return relative;
+        return math.min(relative, 1.0) * 0.6 * (0.2 + 0.8 * fits[i]);
+      });
+    }
+    final blended = List<double>.generate(
+      heat.length,
+      (i) => heat[i] * (0.2 + 0.8 * fits[i]),
+    );
+    final low = _min(blended);
+    final high = _max(blended);
+    if (high == low) return List<double>.filled(heat.length, 0);
+    return blended.map((value) => (value - low) / (high - low)).toList();
   }
 
   static List<double> _entropyWeights(

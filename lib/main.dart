@@ -6,6 +6,7 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'business_profile.dart';
 import 'site_data.dart';
 import 'site_scoring.dart';
 
@@ -204,20 +205,540 @@ class _SessionGateState extends State<_SessionGate> {
     password: 'password',
   );
   bool _signedIn = false;
+  bool _setupDone = false;
+  BusinessProfile? _profile;
 
-  void _signIn() => setState(() => _signedIn = true);
+  void _signIn() => setState(() {
+    _signedIn = true;
+    _setupDone = false;
+  });
 
-  void _signOut() => setState(() => _signedIn = false);
+  void _signOut() => setState(() {
+    _signedIn = false;
+    _setupDone = false;
+  });
 
   @override
   Widget build(BuildContext context) {
     if (!_signedIn) {
       return _AuthPage(resident: _resident, onSignedIn: _signIn);
     }
+    final profile = _profile;
+    if (!_setupDone || profile == null) {
+      // Business type, product and (optional) location come first. The last
+      // answers are pre-filled so a returning user only has to confirm.
+      return _BusinessSetupPage(
+        city: widget.city,
+        initial: profile,
+        onSubmit: (value) => setState(() {
+          _profile = value;
+          _setupDone = true;
+        }),
+      );
+    }
     return _AppHomePage(
       city: widget.city,
       resident: _resident,
+      profile: profile,
+      onProfileChanged: (value) => _profile = value,
       onSignOut: _signOut,
+    );
+  }
+}
+
+IconData _businessTypeIcon(String id) => switch (id) {
+  'Carinderia' => Icons.restaurant,
+  'Milk tea shop' => Icons.local_drink,
+  'Bakery' => Icons.bakery_dining,
+  'Fast-food stall' => Icons.fastfood,
+  'Snack stall' => Icons.lunch_dining,
+  'Coffee shop' => Icons.coffee,
+  'Restaurant' => Icons.dinner_dining,
+  'Dessert shop' => Icons.icecream,
+  'Barbecue stall' => Icons.outdoor_grill,
+  'Juice bar' => Icons.blender,
+  'Catering' => Icons.room_service,
+  'Bar & grill' => Icons.sports_bar,
+  'Sari-sari store' => Icons.storefront,
+  'Mini grocery' => Icons.local_grocery_store,
+  'Market stall' => Icons.shopping_basket,
+  'Clothing' => Icons.checkroom,
+  'School supplies' => Icons.menu_book,
+  'Gadgets' => Icons.smartphone,
+  'Hardware' => Icons.hardware,
+  'Pet shop' => Icons.pets,
+  'Gift shop' => Icons.redeem,
+  'Water refilling' => Icons.water_drop,
+  'Appliances' => Icons.kitchen,
+  'Flower shop' => Icons.local_florist,
+  'LPG' => Icons.local_gas_station,
+  'Laundry' => Icons.local_laundry_service,
+  'Salon' => Icons.content_cut,
+  'Printing' => Icons.print,
+  'Internet cafe' => Icons.computer,
+  'Payment center' => Icons.payments,
+  'Repair shop' => Icons.build,
+  'Tailoring' => Icons.design_services,
+  'Spa' => Icons.spa,
+  'Photo studio' => Icons.photo_camera,
+  'Courier' => Icons.local_shipping,
+  'Travel agency' => Icons.flight,
+  'Pharmacy' => Icons.local_pharmacy,
+  'Clinic' => Icons.medical_services,
+  'Diagnostic lab' => Icons.biotech,
+  'Optical shop' => Icons.visibility,
+  'Veterinary' => Icons.vaccines,
+  'Gym' => Icons.fitness_center,
+  'Tutorial center' => Icons.school,
+  'Learning center' => Icons.child_care,
+  'Arts school' => Icons.music_note,
+  'Training center' => Icons.drive_eta,
+  'Auto repair' => Icons.car_repair,
+  'Motorcycle shop' => Icons.two_wheeler,
+  'Car wash' => Icons.local_car_wash,
+  'Vulcanizing' => Icons.tire_repair,
+  'Dormitory' => Icons.bed,
+  'Transient house' => Icons.hotel,
+  'Apartment' => Icons.apartment,
+  'Function hall' => Icons.celebration,
+  'Workshop' => Icons.factory,
+  'Warehouse' => Icons.warehouse,
+  'Logistics hub' => Icons.inventory_2,
+  'Co-working' => Icons.work_outline,
+  'Recycling' => Icons.recycling,
+  'Billiards' => Icons.sports_esports,
+  'Karaoke' => Icons.mic,
+  'Play cafe' => Icons.toys,
+  _ => _categoryIcon(businessTypeById(id).category),
+};
+
+IconData _categoryIcon(BusinessCategory category) => switch (category) {
+  BusinessCategory.foodAndBeverage => Icons.restaurant,
+  BusinessCategory.retail => Icons.shopping_bag_outlined,
+  BusinessCategory.services => Icons.handyman,
+  BusinessCategory.healthAndWellness => Icons.favorite_border,
+  BusinessCategory.education => Icons.school,
+  BusinessCategory.automotive => Icons.directions_car,
+  BusinessCategory.hospitality => Icons.apartment,
+  BusinessCategory.industrial => Icons.factory,
+  BusinessCategory.entertainment => Icons.sports_esports,
+  BusinessCategory.other => Icons.category_outlined,
+};
+
+/// First screen after sign-in: business type (any kind of business), product
+/// or service, then an optional preferred barangay. The heatmap is built from
+/// these answers, and strong locations outside the preferred barangay are
+/// still suggested.
+class _BusinessSetupPage extends StatefulWidget {
+  const _BusinessSetupPage({
+    required this.city,
+    required this.onSubmit,
+    this.initial,
+    this.isEditing = false,
+  });
+
+  final CityData city;
+  final BusinessProfile? initial;
+  final bool isEditing;
+  final ValueChanged<BusinessProfile> onSubmit;
+
+  @override
+  State<_BusinessSetupPage> createState() => _BusinessSetupPageState();
+}
+
+class _BusinessSetupPageState extends State<_BusinessSetupPage> {
+  final _productController = TextEditingController();
+  final _searchController = TextEditingController();
+  BusinessType? _type;
+  BusinessCategory _category = BusinessCategory.foodAndBeverage;
+  String _query = '';
+  String _barangay = '';
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    if (initial != null) {
+      _type = initial.type;
+      _category = initial.type.category;
+      _productController.text = initial.product;
+      _barangay = initial.barangay ?? '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _productController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _pickType(BusinessType type) {
+    setState(() {
+      // Products belong to a business type, so start fresh on a new type.
+      if (_type?.id != type.id) _productController.clear();
+      _type = type;
+      _category = type.category;
+      _error = null;
+    });
+  }
+
+  void _pickProduct(String product) {
+    setState(() {
+      _productController.text = product;
+      _productController.selection = TextSelection.collapsed(
+        offset: product.length,
+      );
+      _error = null;
+    });
+  }
+
+  void _submit() {
+    final type = _type;
+    final product = _productController.text.trim();
+    if (type == null) {
+      setState(() => _error = 'Choose your business type first.');
+      return;
+    }
+    if (product.isEmpty) {
+      setState(() => _error = 'Enter the product or service you plan to offer.');
+      return;
+    }
+    widget.onSubmit(
+      BusinessProfile(
+        type: type,
+        product: product,
+        barangay: _barangay.isEmpty ? null : _barangay,
+      ),
+    );
+  }
+
+  List<BusinessType> get _matches => searchBusinessTypes(_query);
+
+  /// Types shown as chips: search matches, or the selected category. "Other
+  /// business" is always offered last so no business is left out.
+  List<BusinessType> get _visibleTypes {
+    final other = businessTypeById(otherBusinessId);
+    final base = _query.trim().isEmpty
+        ? businessTypes.where((type) => type.category == _category).toList()
+        : _matches;
+    return base.any((type) => type.isOther) ? base : [...base, other];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final type = _type;
+    final barangays = [...widget.city.barangays]
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return Scaffold(
+      appBar: widget.isEditing
+          ? AppBar(title: const Text('Edit your search'))
+          : null,
+      body: SafeArea(
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          children: [
+            if (!widget.isEditing)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 18),
+                child: Row(
+                  children: [
+                    _BrandMark(size: 30),
+                    SizedBox(width: 9),
+                    Text(
+                      'TerraGenPH',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const _PageHeading(
+              title: 'Set up your search',
+              subtitle: 'Tell us what you plan to open. The heatmap is built around your answers.',
+            ),
+            const _SetupStep(number: '1', title: 'Business type'),
+            TextField(
+              controller: _searchController,
+              textInputAction: TextInputAction.search,
+              onChanged: (value) => setState(() => _query = value),
+              decoration: InputDecoration(
+                labelText: 'Search all business types',
+                hintText: 'e.g. laundry, pharmacy, dormitory',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (_query.trim().isEmpty) ...[
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final category in BusinessCategory.values)
+                      if (category != BusinessCategory.other)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: _CategoryChip(
+                            label: category.label,
+                            selected: _category == category,
+                            onTap: () => setState(() => _category = category),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in _visibleTypes)
+                  ChoiceChip(
+                    avatar: Icon(
+                      _businessTypeIcon(option.id),
+                      size: 18,
+                      color: type?.id == option.id ? Colors.white : forest,
+                    ),
+                    label: Text(option.label),
+                    selected: type?.id == option.id,
+                    showCheckmark: false,
+                    selectedColor: forest,
+                    backgroundColor: Colors.white,
+                    side: BorderSide(
+                      color: type?.id == option.id ? forest : line,
+                    ),
+                    labelStyle: TextStyle(
+                      color: type?.id == option.id ? Colors.white : ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onSelected: (_) => _pickType(option),
+                  ),
+              ],
+            ),
+            if (_query.trim().isNotEmpty && _matches.isEmpty) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'No listed business matches. Choose "Other business" and describe what you will offer.',
+                style: TextStyle(color: mute, fontSize: 12, height: 1.45),
+              ),
+            ],
+            const SizedBox(height: 22),
+            const _SetupStep(number: '2', title: 'Product or service'),
+            TextField(
+              controller: _productController,
+              enabled: type != null,
+              textInputAction: TextInputAction.done,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => FocusScope.of(context).unfocus(),
+              decoration: InputDecoration(
+                labelText: 'What you will offer',
+                hintText: type == null
+                    ? 'Choose a business type first'
+                    : type.products.isEmpty
+                    ? 'Describe your business and what you will offer'
+                    : 'e.g. ${type.products.first.name}',
+                prefixIcon: const Icon(Icons.shopping_bag_outlined),
+              ),
+            ),
+            if (type != null && type.products.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: [
+                  for (final option in type.products)
+                    ActionChip(
+                      label: Text(option.name),
+                      backgroundColor: mist,
+                      side: BorderSide.none,
+                      labelStyle: const TextStyle(
+                        color: forest,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      onPressed: () => _pickProduct(option.name),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 22),
+            const _SetupStep(
+              number: '3',
+              title: 'Preferred location',
+              optional: true,
+            ),
+            DropdownButtonFormField<String>(
+              value: _barangay,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Barangay',
+                prefixIcon: Icon(Icons.place_outlined),
+              ),
+              items: [
+                const DropdownMenuItem(
+                  value: '',
+                  child: Text('Anywhere in Valenzuela'),
+                ),
+                for (final barangay in barangays)
+                  DropdownMenuItem(
+                    value: barangay.name,
+                    child: Text(barangay.name, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _barangay = value ?? ''),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _barangay.isEmpty
+                  ? 'No location chosen: the heatmap covers all 33 barangays.'
+                  : 'The heatmap will favour blocks in and around $_barangay. '
+                        'You will still see strong options in other barangays.',
+              style: const TextStyle(color: mute, fontSize: 12, height: 1.45),
+            ),
+            const SizedBox(height: 22),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFC2342C),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: forest,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                ),
+                child: Text(
+                  widget.isEditing ? 'Update heatmap' : 'Show my heatmap',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? mist : Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: selected ? forest : line),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? forest : mute,
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SetupStep extends StatelessWidget {
+  const _SetupStep({
+    required this.number,
+    required this.title,
+    this.optional = false,
+  });
+
+  final String number;
+  final String title;
+  final bool optional;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 11,
+            backgroundColor: forest,
+            child: Text(
+              number,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 9),
+          Text(
+            title,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          if (optional) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: mist,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'Optional',
+                style: TextStyle(
+                  color: mute,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -548,11 +1069,15 @@ class _AppHomePage extends StatefulWidget {
   const _AppHomePage({
     required this.city,
     required this.resident,
+    required this.profile,
+    required this.onProfileChanged,
     required this.onSignOut,
   });
 
   final CityData city;
   final _Resident resident;
+  final BusinessProfile profile;
+  final ValueChanged<BusinessProfile> onProfileChanged;
   final VoidCallback onSignOut;
 
   @override
@@ -561,6 +1086,7 @@ class _AppHomePage extends StatefulWidget {
 
 class _AppHomePageState extends State<_AppHomePage> {
   int _tabIndex = 0;
+  late BusinessProfile _profile;
   late ScoringResult _result;
   late String _selectedId;
   double _schoolRadius = 500;
@@ -581,6 +1107,7 @@ class _AppHomePageState extends State<_AppHomePage> {
   @override
   void initState() {
     super.initState();
+    _profile = widget.profile;
     _schoolRadius = widget.city.scoringSettings.schoolReachMeters;
     _useEntropy = widget.city.scoringSettings.mode == 'entropy';
     _customWeights.setAll(
@@ -593,6 +1120,7 @@ class _AppHomePageState extends State<_AppHomePage> {
       schoolRadiusMeters: _schoolRadius,
       useEntropy: _useEntropy,
       customWeights: _customWeights,
+      profile: _profile,
     );
     _selectedId = _result.rank().first.id;
     _restoreSavedSites();
@@ -639,6 +1167,7 @@ class _AppHomePageState extends State<_AppHomePage> {
       schoolRadiusMeters: _schoolRadius,
       useEntropy: _useEntropy,
       customWeights: _customWeights,
+      profile: _profile,
     );
     setState(() {
       _result = result;
@@ -646,6 +1175,34 @@ class _AppHomePageState extends State<_AppHomePage> {
         _selectedId = _result.rank().first.id;
       }
     });
+  }
+
+  Future<void> _editProfile() async {
+    final updated = await Navigator.of(context).push<BusinessProfile>(
+      MaterialPageRoute(
+        builder: (context) => _BusinessSetupPage(
+          city: widget.city,
+          initial: _profile,
+          isEditing: true,
+          onSubmit: (value) => Navigator.of(context).pop(value),
+        ),
+      ),
+    );
+    if (updated == null || !mounted) return;
+    final result = SiteScorer(widget.city).compute(
+      schoolRadiusMeters: _schoolRadius,
+      useEntropy: _useEntropy,
+      customWeights: _customWeights,
+      profile: updated,
+    );
+    setState(() {
+      _profile = updated;
+      _result = result;
+      _selectedId = result.rank().first.id;
+      _tabIndex = 0;
+    });
+    widget.onProfileChanged(updated);
+    _showMessage(context, 'Heatmap updated for ${updated.summary}.');
   }
 
   void _selectSite(String id) {
@@ -753,17 +1310,25 @@ class _AppHomePageState extends State<_AppHomePage> {
         selected: selected,
         layers: _layers,
         schoolRadius: _schoolRadius,
+        profile: _profile,
+        onEditProfile: _editProfile,
         isSaved: _savedSites.containsKey(selected.id),
         onLayerChanged: (layer) => setState(() {
           _layers[layer] = !(_layers[layer] ?? false);
         }),
         onSelectCell: (id) => _selectSite(id),
         onBestSite: () => _selectSite(_result.rank().first.id),
+        onOtherLocations: () => setState(() {
+          _barangayFilter = '';
+          _sortByLots = false;
+          _tabIndex = 1;
+        }),
         onSaveSite: () => _toggleSaved(selected.id),
         onShowLots: () => _showLots(selected),
       ),
       _RankingPage(
         city: widget.city,
+        profile: _profile,
         result: _result,
         barangay: _barangayFilter,
         sortByLots: _sortByLots,
@@ -774,6 +1339,7 @@ class _AppHomePageState extends State<_AppHomePage> {
         onNearestBlock: _nearestBlock,
       ),
       _ModelPage(
+        profile: _profile,
         result: _result,
         useEntropy: _useEntropy,
         customWeights: _customWeights,
@@ -925,10 +1491,13 @@ class _MapPage extends StatefulWidget {
     required this.selected,
     required this.layers,
     required this.schoolRadius,
+    required this.profile,
+    required this.onEditProfile,
     required this.isSaved,
     required this.onLayerChanged,
     required this.onSelectCell,
     required this.onBestSite,
+    required this.onOtherLocations,
     required this.onSaveSite,
     required this.onShowLots,
   });
@@ -938,10 +1507,15 @@ class _MapPage extends StatefulWidget {
   final SiteCell selected;
   final Map<String, bool> layers;
   final double schoolRadius;
+  final BusinessProfile profile;
+  final VoidCallback onEditProfile;
   final bool isSaved;
   final ValueChanged<String> onLayerChanged;
   final ValueChanged<String> onSelectCell;
   final VoidCallback onBestSite;
+
+  /// Opens the ranking list of other locations (outside the preferred barangay).
+  final VoidCallback onOtherLocations;
   final VoidCallback onSaveSite;
   final VoidCallback onShowLots;
 
@@ -1022,7 +1596,19 @@ class _MapPageState extends State<_MapPage> {
 
   @override
   Widget build(BuildContext context) {
-    final rating = _scoreLabel(widget.selected.score);
+    final focus = widget.result.focusBarangay;
+    final focusHasBlocks =
+        focus != null && widget.result.cells.any((cell) => cell.zone == focus);
+    // Blocks outside a preferred barangay are dimmed on the heatmap, so their
+    // sheet shows the city-wide score to keep them comparable.
+    final isOtherLocation = focusHasBlocks && widget.selected.zone != focus;
+    final shownScore = isOtherLocation
+        ? widget.selected.openScore
+        : widget.selected.score;
+    final alternativeIds = {
+      for (final cell in widget.result.alternatives()) cell.id,
+    };
+    final rating = _scoreLabel(shownScore);
     final countReach = widget.schoolRadius / metersPerCell + 0.6;
     int nearby(List<CityPoint> points, double radius) => points
         .where(
@@ -1061,6 +1647,9 @@ class _MapPageState extends State<_MapPage> {
                         cells: widget.result.cells,
                         selected: widget.selected,
                         layers: widget.layers,
+                        focusBarangay: widget.result.focusBarangay,
+                        alternativeIds: alternativeIds,
+                        isDirectCompetitor: widget.profile.isDirectCompetitor,
                       ),
                     ),
                   ),
@@ -1069,6 +1658,15 @@ class _MapPageState extends State<_MapPage> {
             ),
             Positioned(
               top: 10,
+              left: 12,
+              right: 12,
+              child: _ProfileBanner(
+                profile: widget.profile,
+                onEdit: widget.onEditProfile,
+              ),
+            ),
+            Positioned(
+              top: 62,
               left: 12,
               right: 12,
               child: SingleChildScrollView(
@@ -1097,13 +1695,17 @@ class _MapPageState extends State<_MapPage> {
                       outlined: true,
                       onTap: () => widget.onLayerChanged('lots'),
                     ),
+                    if (focus != null) ...[
+                      const SizedBox(width: 7),
+                      _OtherLocationsChip(onTap: widget.onOtherLocations),
+                    ],
                   ],
                 ),
               ),
             ),
             Positioned(
               right: 12,
-              top: 58,
+              top: 110,
               child: Column(
                 children: [
                   _MapControl(icon: Icons.add, onTap: () => _zoom(0.6)),
@@ -1158,8 +1760,12 @@ class _MapPageState extends State<_MapPage> {
                                 Text(
                                   widget.selected.id ==
                                           widget.result.rank().first.id
-                                      ? 'Top pick in Valenzuela'
-                                      : 'Selected block',
+                                      ? (widget.profile.hasLocation
+                                            ? 'Top pick near ${widget.profile.barangay}'
+                                            : 'Top pick in Valenzuela')
+                                      : (isOtherLocation
+                                            ? 'Other location option · city-wide score'
+                                            : 'Selected block'),
                                   style: const TextStyle(
                                     color: mute,
                                     fontSize: 12,
@@ -1197,7 +1803,7 @@ class _MapPageState extends State<_MapPage> {
                                     fontWeight: FontWeight.w800,
                                   ),
                                   children: [
-                                    TextSpan(text: '${widget.selected.score}'),
+                                    TextSpan(text: '$shownScore'),
                                     const TextSpan(
                                       text: '/100',
                                       style: TextStyle(
@@ -1282,12 +1888,21 @@ class _CityMapPainter extends CustomPainter {
     required this.cells,
     required this.selected,
     required this.layers,
+    required this.isDirectCompetitor,
+    this.focusBarangay,
+    this.alternativeIds = const {},
   });
 
   final CityData city;
   final List<SiteCell> cells;
   final SiteCell selected;
   final Map<String, bool> layers;
+  final String? focusBarangay;
+
+  /// Blocks outside the preferred barangay that are suggested as alternatives.
+  /// They are drawn at their city-wide heat with an outline.
+  final Set<String> alternativeIds;
+  final bool Function(String storeType) isDirectCompetitor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1317,18 +1932,42 @@ class _CityMapPainter extends CustomPainter {
     canvas.save();
     canvas.clipPath(cityPath);
     for (final cell in cells) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            cell.x * gridCellSize + 1,
-            cell.y * gridCellSize + 1,
-            gridCellSize - 2,
-            gridCellSize - 2,
-          ),
-          const Radius.circular(4),
+      final isAlternative = alternativeIds.contains(cell.id);
+      final cellRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          cell.x * gridCellSize + 1,
+          cell.y * gridCellSize + 1,
+          gridCellSize - 2,
+          gridCellSize - 2,
         ),
-        Paint()..color = heatColor(cell.heat).withValues(alpha: 0.74),
+        const Radius.circular(4),
       );
+      canvas.drawRRect(
+        cellRect,
+        Paint()
+          ..color = heatColor(isAlternative ? cell.openHeat : cell.heat)
+              .withValues(
+                alpha: focusBarangay == null || isAlternative
+                    ? 0.74
+                    : 0.74 * (0.4 + 0.6 * cell.fit),
+              ),
+      );
+      if (isAlternative) {
+        canvas.drawRRect(
+          cellRect,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+        canvas.drawRRect(
+          cellRect.deflate(1.4),
+          Paint()
+            ..color = ink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1,
+        );
+      }
     }
     if (layers['schools'] ?? false) {
       for (final school in city.schools) {
@@ -1359,7 +1998,12 @@ class _CityMapPainter extends CustomPainter {
           ..lineTo(business.location.dx, business.location.dy + 5)
           ..lineTo(business.location.dx - 5, business.location.dy)
           ..close();
-        canvas.drawPath(path, Paint()..color = Colors.white);
+        // Dark diamonds are direct competitors for the chosen business.
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = isDirectCompetitor(business.type) ? ink : Colors.white,
+        );
         canvas.drawPath(
           path,
           Paint()
@@ -1406,6 +2050,20 @@ class _CityMapPainter extends CustomPainter {
       );
     }
 
+    final focus = focusBarangay;
+    if (focus != null) {
+      final focusPaint = Paint()
+        ..color = forest
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2;
+      for (final barangay in city.barangays) {
+        if (barangay.name != focus) continue;
+        for (final ring in barangay.rings) {
+          canvas.drawPath(_ringPath(ring), focusPaint);
+        }
+      }
+    }
+
     final cityBorder = Paint()
       ..color = forest.withValues(alpha: 0.55)
       ..style = PaintingStyle.stroke
@@ -1441,6 +2099,116 @@ class _CityMapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CityMapPainter oldDelegate) => true;
+}
+
+class _ProfileBanner extends StatelessWidget {
+  const _ProfileBanner({required this.profile, required this.onEdit});
+
+  final BusinessProfile profile;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.96),
+      elevation: 2,
+      shadowColor: const Color(0x33000000),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onEdit,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 15,
+                backgroundColor: mist,
+                child: Icon(
+                  _businessTypeIcon(profile.type.id),
+                  size: 17,
+                  color: forest,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${profile.product} · ${profile.type.label}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      profile.hasLocation
+                          ? 'Focused on ${profile.barangay}'
+                          : 'Anywhere in Valenzuela',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: mute, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  'Edit',
+                  style: TextStyle(
+                    color: forest,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OtherLocationsChip extends StatelessWidget {
+  const _OtherLocationsChip({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: lime,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.explore_outlined, size: 14, color: forest),
+              SizedBox(width: 5),
+              Text(
+                'Other locations',
+                style: TextStyle(
+                  color: forest,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _LayerChip extends StatelessWidget {
@@ -1687,6 +2455,7 @@ void _showMessage(BuildContext context, String message) {
 class _RankingPage extends StatelessWidget {
   const _RankingPage({
     required this.city,
+    required this.profile,
     required this.result,
     required this.barangay,
     required this.sortByLots,
@@ -1698,6 +2467,7 @@ class _RankingPage extends StatelessWidget {
   });
 
   final CityData city;
+  final BusinessProfile profile;
   final ScoringResult result;
   final String barangay;
   final bool sortByLots;
@@ -1716,13 +2486,20 @@ class _RankingPage extends StatelessWidget {
     final blockCount = result.cells
         .where((cell) => cell.zone == barangay)
         .length;
+    // With a preferred barangay, show its best blocks first and then strong
+    // options elsewhere, so the user can compare against other locations.
+    final focus = result.focusBarangay;
+    final sections = barangay.isEmpty && focus != null && !sortByLots;
+    final picks = sections ? result.preferredPicks() : const <SiteCell>[];
+    final others = sections ? result.alternatives() : const <SiteCell>[];
+    final focusHasBlocks =
+        focus != null && result.cells.any((cell) => cell.zone == focus);
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
       children: [
-        const _PageHeading(
+        _PageHeading(
           title: 'Best blocks',
-          subtitle:
-              'Explore the highest-scoring locations for a food storefront.',
+          subtitle: 'Highest-scoring locations for ${profile.summary}.',
         ),
         DropdownButtonFormField<String>(
           value: barangay,
@@ -1747,7 +2524,12 @@ class _RankingPage extends StatelessWidget {
           onChanged: (value) => onBarangayChanged(value ?? ''),
         ),
         const SizedBox(height: 13),
-        if (barangay.isEmpty)
+        if (sections)
+          Text(
+            'Your preferred barangay comes first, followed by other strong locations across the city. Ranked by TOPSIS closeness to the ideal site.',
+            style: const TextStyle(color: mute, fontSize: 13, height: 1.45),
+          )
+        else if (barangay.isEmpty)
           Text(
             'Top 10 of ${result.cells.length} grid blocks across all 33 barangays. Ranked by TOPSIS closeness to the ideal site.',
             style: const TextStyle(color: mute, fontSize: 13, height: 1.45),
@@ -1787,20 +2569,87 @@ class _RankingPage extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 12),
-        for (var index = 0; index < list.length; index++)
-          _RankingTile(
-            cell: list[index],
-            rank: index + 1,
-            byLots: sortByLots,
-            saved: savedSites.containsKey(list[index].id),
-            onTap: () => onSelect(list[index].id),
+        if (sections) ...[
+          _ListHeading(
+            title: focusHasBlocks
+                ? 'In your preferred area: $focus'
+                : 'Closest to your preferred area: $focus',
           ),
+          for (var index = 0; index < picks.length; index++)
+            _RankingTile(
+              cell: picks[index],
+              rank: index + 1,
+              byLots: false,
+              saved: savedSites.containsKey(picks[index].id),
+              onTap: () => onSelect(picks[index].id),
+            ),
+          const SizedBox(height: 10),
+          const _ListHeading(
+            title: 'Other locations to consider',
+            subtitle:
+                'Strong blocks outside your preferred barangay, one per barangay. Scores here are city-wide, so they are comparable with the whole map.',
+          ),
+          for (var index = 0; index < others.length; index++)
+            _RankingTile(
+              cell: others[index],
+              rank: index + 1,
+              byLots: false,
+              useOpenScore: true,
+              note: '${others[index].distanceKm.toStringAsFixed(1)} km from $focus',
+              saved: savedSites.containsKey(others[index].id),
+              onTap: () => onSelect(others[index].id),
+            ),
+          if (others.isEmpty)
+            const _EmptyState(
+              title: 'No other strong locations',
+              message: 'Try a different business or a wider school reach.',
+            ),
+        ] else
+          for (var index = 0; index < list.length; index++)
+            _RankingTile(
+              cell: list[index],
+              rank: index + 1,
+              byLots: sortByLots,
+              saved: savedSites.containsKey(list[index].id),
+              onTap: () => onSelect(list[index].id),
+            ),
         if (list.isEmpty && blockCount > 0)
           const _EmptyState(
             title: 'No blocks found',
             message: 'Try another barangay or ranking option.',
           ),
       ],
+    );
+  }
+}
+
+class _ListHeading extends StatelessWidget {
+  const _ListHeading({required this.title, this.subtitle});
+
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+          ),
+          if (subtitle != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                subtitle!,
+                style: const TextStyle(color: mute, fontSize: 12, height: 1.4),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -1812,6 +2661,8 @@ class _RankingTile extends StatelessWidget {
     required this.byLots,
     required this.saved,
     required this.onTap,
+    this.useOpenScore = false,
+    this.note,
   });
 
   final SiteCell cell;
@@ -1820,9 +2671,16 @@ class _RankingTile extends StatelessWidget {
   final bool saved;
   final VoidCallback onTap;
 
+  /// Show the city-wide score instead of the one dimmed by the preferred
+  /// barangay. Used for locations outside that barangay.
+  final bool useOpenScore;
+  final String? note;
+
   @override
   Widget build(BuildContext context) {
-    final score = byLots ? cell.factors[2] : cell.score;
+    final score = byLots
+        ? cell.factors[2]
+        : (useOpenScore ? cell.openScore : cell.score);
     return Card(
       margin: const EdgeInsets.only(bottom: 9),
       child: InkWell(
@@ -1837,7 +2695,7 @@ class _RankingTile extends StatelessWidget {
                 height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: heatColor(cell.heat),
+                  color: heatColor(useOpenScore ? cell.openHeat : cell.heat),
                   borderRadius: BorderRadius.circular(13),
                 ),
                 child: Text(
@@ -1862,7 +2720,7 @@ class _RankingTile extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${saved ? 'Saved · ' : ''}Block ${cell.blockName}',
+                      '${saved ? 'Saved · ' : ''}Block ${cell.blockName}${note == null ? '' : ' · $note'}',
                       style: const TextStyle(color: mute, fontSize: 12),
                     ),
                     const SizedBox(height: 6),
@@ -1912,6 +2770,7 @@ class _RankingTile extends StatelessWidget {
 
 class _ModelPage extends StatelessWidget {
   const _ModelPage({
+    required this.profile,
     required this.result,
     required this.useEntropy,
     required this.customWeights,
@@ -1923,6 +2782,7 @@ class _ModelPage extends StatelessWidget {
     required this.onExplanationChanged,
   });
 
+  final BusinessProfile profile;
   final ScoringResult result;
   final bool useEntropy;
   final List<double> customWeights;
@@ -2023,6 +2883,43 @@ class _ModelPage extends StatelessWidget {
                     height: 1.45,
                   ),
                 ),
+              ),
+            ],
+          ),
+        ),
+        _InfoCard(
+          title: 'Tuned for your business',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ProfileFact(
+                label: 'Business',
+                value: '${profile.product} · ${profile.type.label}',
+              ),
+              _ProfileFact(
+                label: 'Competitors counted',
+                value: profile.competitorSummary,
+              ),
+              _ProfileFact(
+                label: 'Student demand',
+                value:
+                    '${profile.studentDemandLabel} (school weight ×${profile.schoolWeightFactor.toStringAsFixed(1)})',
+              ),
+              _ProfileFact(
+                label: 'Best-fit spaces',
+                value: profile.type.preferredLots.isEmpty
+                    ? 'All space types'
+                    : profile.type.preferredLots.join(', '),
+              ),
+              _ProfileFact(
+                label: 'Location focus',
+                value: profile.hasLocation
+                    ? '${profile.barangay}: its best block scores 100. Other areas are dimmer on the map, but strong ones are still suggested under Ranking'
+                    : 'None, whole city',
+              ),
+              const Text(
+                'On the map, dark diamonds are direct competitors and white ones compete less.',
+                style: TextStyle(color: mute, fontSize: 12, height: 1.45),
               ),
             ],
           ),
@@ -2193,6 +3090,31 @@ class _SavedPage extends StatelessWidget {
               ),
             ),
       ],
+    );
+  }
+}
+
+class _ProfileFact extends StatelessWidget {
+  const _ProfileFact({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(color: mute, fontSize: 11.5)),
+          const SizedBox(height: 1),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
     );
   }
 }

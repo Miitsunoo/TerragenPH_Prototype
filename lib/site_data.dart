@@ -14,6 +14,7 @@ class CityData {
     required this.barangays,
     required this.schools,
     required this.businesses,
+    required this.infrastructure,
     required this.lots,
     required this.scoringSettings,
   });
@@ -22,6 +23,7 @@ class CityData {
   final List<Barangay> barangays;
   final List<CityPoint> schools;
   final List<FoodBusiness> businesses;
+  final List<InfrastructureFeature> infrastructure;
   final List<CommercialLot> lots;
   final MobileScoringSettings scoringSettings;
 
@@ -78,6 +80,7 @@ class CityData {
           .cast<Map<String, dynamic>>()
           .map((item) => FoodBusiness.fromJson(item, projection))
           .toList(),
+      infrastructure: const [],
       lots: (json['lots'] as List<dynamic>)
           .cast<Map<String, dynamic>>()
           .map((item) => CommercialLot.fromJson(item, projection))
@@ -175,6 +178,16 @@ class CityData {
         type: 'Food store',
       );
     }).toList();
+    final remoteInfrastructure =
+        (data['infrastructure'] == null
+                ? const <dynamic>[]
+                : _asList(data['infrastructure'], 'infrastructure'))
+            .map(
+              (value) => InfrastructureFeature.fromJson(
+                _asMap(value, 'infrastructure[]'),
+              ),
+            )
+            .toList();
     final remoteLots = _asList(data['listings'], 'listings').map((value) {
       final item = _asMap(value, 'listings[]');
       final base = makePoint({...item, 'name': item['type']}, 'listings[]');
@@ -204,6 +217,7 @@ class CityData {
       barangays: barangays,
       schools: remoteSchools,
       businesses: remoteBusinesses,
+      infrastructure: remoteInfrastructure,
       lots: remoteLots,
       scoringSettings: MobileScoringSettings.fromRemote(
         _asMap(
@@ -247,6 +261,74 @@ class CityData {
     }
     return null;
   }
+}
+
+class InfrastructureFeature {
+  const InfrastructureFeature({
+    required this.id,
+    required this.osmType,
+    required this.osmId,
+    required this.name,
+    required this.amenity,
+    required this.category,
+    required this.subcategory,
+    required this.latitude,
+    required this.longitude,
+    required this.tags,
+    required this.gridX,
+    required this.gridY,
+    required this.barangayId,
+    required this.blockId,
+    required this.gridVersion,
+    required this.mappedAt,
+    required this.importedAt,
+  });
+
+  final String id;
+  final String osmType;
+  final String osmId;
+  final String? name;
+  final String amenity;
+  final String category;
+  final String subcategory;
+  final double latitude;
+  final double longitude;
+  final String? tags;
+  final double? gridX;
+  final double? gridY;
+  final int? barangayId;
+  final int? blockId;
+  final String? gridVersion;
+  final String? mappedAt;
+  final String? importedAt;
+
+  factory InfrastructureFeature.fromJson(
+    Map<String, dynamic> json,
+  ) => InfrastructureFeature(
+    id: _asString(json['id'], 'infrastructure.id'),
+    osmType: _asString(json['osmType'], 'infrastructure.osmType'),
+    osmId: _asString(json['osmId'], 'infrastructure.osmId'),
+    name: _asNullableString(json['name'], 'infrastructure.name'),
+    amenity: _asString(json['amenity'], 'infrastructure.amenity'),
+    category: _asString(json['category'], 'infrastructure.category'),
+    subcategory: _asString(json['subcategory'], 'infrastructure.subcategory'),
+    latitude: _asDouble(json['latitude'], 'infrastructure.latitude'),
+    longitude: _asDouble(json['longitude'], 'infrastructure.longitude'),
+    tags: _asNullableString(json['tags'], 'infrastructure.tags'),
+    gridX: _asNullableDouble(json['gridX'], 'infrastructure.gridX'),
+    gridY: _asNullableDouble(json['gridY'], 'infrastructure.gridY'),
+    barangayId: _asNullableInt(json['barangayId'], 'infrastructure.barangayId'),
+    blockId: _asNullableInt(json['blockId'], 'infrastructure.blockId'),
+    gridVersion: _asNullableString(
+      json['gridVersion'],
+      'infrastructure.gridVersion',
+    ),
+    mappedAt: _asNullableString(json['mappedAt'], 'infrastructure.mappedAt'),
+    importedAt: _asNullableString(
+      json['importedAt'],
+      'infrastructure.importedAt',
+    ),
+  );
 }
 
 class MobileScoringSettings {
@@ -331,6 +413,21 @@ int _asInt(Object? value, String path) {
 double _asDouble(Object? value, String path) {
   if (value is num) return value.toDouble();
   throw FormatException('$path must be a number.');
+}
+
+String? _asNullableString(Object? value, String path) {
+  if (value == null || value is String) return value as String?;
+  throw FormatException('$path must be a string or null.');
+}
+
+double? _asNullableDouble(Object? value, String path) {
+  if (value == null || value is num) return (value as num?)?.toDouble();
+  throw FormatException('$path must be a number or null.');
+}
+
+int? _asNullableInt(Object? value, String path) {
+  if (value == null || value is num) return (value as num?)?.toInt();
+  throw FormatException('$path must be a number or null.');
 }
 
 class MapProjection {

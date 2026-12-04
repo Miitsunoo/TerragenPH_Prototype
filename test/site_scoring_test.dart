@@ -209,6 +209,27 @@ void main() {
             'barangayId': 1,
           },
         ],
+        'infrastructure': [
+          {
+            'id': '21',
+            'osmType': 'node',
+            'osmId': '998877',
+            'name': 'Public clinic',
+            'amenity': 'clinic',
+            'category': 'Health & Wellness',
+            'subcategory': 'clinic',
+            'latitude': 14.72,
+            'longitude': 120.98,
+            'tags': '{"amenity":"clinic"}',
+            'gridX': null,
+            'gridY': null,
+            'barangayId': null,
+            'blockId': null,
+            'gridVersion': null,
+            'mappedAt': null,
+            'importedAt': '2026-12-04 17:11:29',
+          },
+        ],
         'listings': [
           {
             'id': 14,
@@ -235,6 +256,8 @@ void main() {
 
       expect(remote.schools.single.name, 'Website school');
       expect(remote.businesses.single.name, 'Website store');
+      expect(remote.infrastructure.single.name, 'Public clinic');
+      expect(remote.infrastructure.single.category, 'Health & Wellness');
       expect(remote.lots.single.owner, 'Sample business');
       expect(remote.lots.single.feature, 'Parking');
       expect(remote.scoringSettings.mode, 'custom');
@@ -264,10 +287,16 @@ void main() {
       );
     }
     for (final type in businessTypes) {
-      expect(type.preferredLots.difference(knownLotTypes), isEmpty,
-          reason: '${type.id} uses an unknown lot type');
-      expect(knownFoodTypes.containsAll(type.competitors.keys), isTrue,
-          reason: '${type.id} lists an unknown competitor');
+      expect(
+        type.preferredLots.difference(knownLotTypes),
+        isEmpty,
+        reason: '${type.id} uses an unknown lot type',
+      );
+      expect(
+        knownFoodTypes.containsAll(type.competitors.keys),
+        isTrue,
+        reason: '${type.id} lists an unknown competitor',
+      );
       expect(type.defaultStudentDemand, inInclusiveRange(0, 1));
       for (final product in type.products) {
         expect(product.studentDemand, inInclusiveRange(0, 1));

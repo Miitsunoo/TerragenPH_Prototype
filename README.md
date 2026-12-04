@@ -56,7 +56,10 @@ assumptions, not measured data.
 
 The map boundaries and sample school, business, and lot records are bundled in
 `assets/city_data.json`. The point-of-interest records are prototype data, not
-verified city-office listings.
+verified city-office listings. The website's Firestore snapshot also carries the
+complete `osm_infrastructure` records and their optional grid mapping metadata.
+The app stores these records separately from its existing school, business, and
+lot collections; this does not change the map, scoring, or other app behavior.
 
 Run the app with `flutter run`. The demo sign-in is:
 

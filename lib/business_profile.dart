@@ -1,19 +1,25 @@
 /// What the user wants to open: the kind of business, the product or service
 /// it will offer, and (optionally) the barangay they would like to be in.
 ///
-/// The profile changes the heatmap in three ways (see `SiteScorer.compute`):
+/// The profile changes the heatmap in four ways (see `SiteScorer.compute`):
 ///  * which stores count as real competition,
-///  * which commercial-space types are a good fit, and
-///  * how much school foot traffic matters for the product.
+///  * which commercial-space types are a good fit,
+///  * which places bring customers (schools count by the product's student
+///    demand; markets, factories, churches, terminals and so on count by the
+///    business type), and
+///  * how close a hazard (dumpsite, sewage, chemical plant, flood-prone area)
+///    can be before a block is ruled out or flagged.
 /// If a preferred barangay is given, blocks in and near it are favoured, and
 /// the scorer still reports strong alternatives elsewhere in the city.
 library;
 
 import 'business_types.dart';
 import 'business_catalog.dart';
+import 'site_context.dart';
 
 export 'business_catalog.dart';
 export 'business_types.dart';
+export 'site_context.dart';
 
 const double _unrelatedCompetitorWeight = 0.15;
 const double _otherCompetitorWeight = 0.6;
@@ -52,9 +58,34 @@ class BusinessProfile {
   double get studentDemand =>
       matchedProduct?.studentDemand ?? type.defaultStudentDemand;
 
-  /// Multiplier applied to the school-proximity weight before re-normalizing.
-  double get schoolWeightFactor =>
-      (2 * studentDemand - 0.4).clamp(0.4, 1.6).toDouble();
+  /// How much a school brings customers to this business, 0..1. This is the
+  /// product's student demand, so a student-heavy product leans on schools
+  /// and a product students rarely buy leans on other places instead.
+  double get schoolSourceWeight => studentDemand;
+
+  /// How much a place of [kind] brings customers to this business, 0..1.
+  double trafficWeight(TrafficKind kind) => kind == TrafficKind.school
+      ? schoolSourceWeight
+      : (trafficWeightsFor(type)[kind] ?? 0);
+
+  /// The foot-traffic sources that count for this business, strongest first.
+  List<TrafficKind> get trafficKinds {
+    final kinds = [
+      for (final kind in TrafficKind.values)
+        if (trafficWeight(kind) > 0) kind,
+    ];
+    kinds.sort((a, b) => trafficWeight(b).compareTo(trafficWeight(a)));
+    return kinds;
+  }
+
+  /// Safe distances from hazards for this business.
+  HazardRules get hazardRules => hazardRulesFor(type);
+
+  /// Hazard kinds that have a distance rule for this business.
+  List<HazardKind> get hazardKinds => [
+    for (final kind in HazardKind.values)
+      if (hazardRules[kind]?.isActive ?? false) kind,
+  ];
 
   String get studentDemandLabel {
     if (studentDemand >= 0.8) return 'High';
@@ -109,6 +140,12 @@ class BusinessProfile {
     return parts.isEmpty ? 'Only $general' : '${parts.join(', ')}; $general';
   }
 
+  /// Plain-language list of what brings customers, strongest first.
+  String get trafficSummary => [
+    for (final kind in trafficKinds.take(5))
+      '${_capitalize(kind.plural)} ${(trafficWeight(kind) * 100).round()}%',
+  ].join(', ');
+
   String get summary {
     final base = product.trim().isEmpty
         ? type.label
@@ -123,6 +160,9 @@ class BusinessProfile {
         barangay: barangay ?? this.barangay,
       );
 }
+
+String _capitalize(String text) =>
+    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
 /// Business types matching [query] (label, category or product names), in
 /// catalog order. An empty query matches everything.

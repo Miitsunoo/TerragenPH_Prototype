@@ -63,8 +63,19 @@ void main() {
     expect(changed, greaterThan(base.cells.length ~/ 2));
     expect(milkTea.rank().first.score, 100);
     expect(milkTea.weights.reduce((a, b) => a + b), closeTo(1, 0.000001));
-    // A student-heavy product leans harder on school proximity.
-    expect(milkTea.weights[0], greaterThan(base.weights[0]));
+    // A student-heavy product counts schools more than a product students
+    // rarely buy.
+    final hardware = BusinessProfile(
+      type: businessTypeById('Hardware'),
+      product: 'Building materials',
+    );
+    expect(
+      BusinessProfile(
+        type: businessTypeById('Milk tea shop'),
+        product: 'Classic milk tea',
+      ).schoolSourceWeight,
+      greaterThan(hardware.schoolSourceWeight),
+    );
   });
 
   test('A preferred barangay puts the top pick inside it', () async {

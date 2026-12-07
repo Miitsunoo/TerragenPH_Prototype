@@ -6,6 +6,9 @@ scored city blocks, side-by-side site comparison, adjustable site-scoring
 priorities, saved sites and listings, and nearby commercial-space listings.
 The app has four tabs, as in the HTML mockup: Map, Compare, Model and Saved.
 
+See [SYSTEM_FLOW.md](SYSTEM_FLOW.md) for the website, Firebase, and mobile-app
+data flow.
+
 ## Search setup
 
 After signing in, the app asks for:
@@ -94,6 +97,10 @@ verified city-office listings. The website's Firestore snapshot also carries the
 complete `osm_infrastructure` records and their optional grid mapping metadata.
 The app stores these records separately from its school, business, and lot
 collections and also uses them for the foot-traffic and hazard layers.
+
+The mobile map uses OpenStreetMap tiles beneath its existing scored-cell and
+point-of-interest overlays. It needs an internet connection to load the map;
+the visible OpenStreetMap attribution links to the copyright page.
 
 Run the app with `flutter run`. The demo sign-in is:
 

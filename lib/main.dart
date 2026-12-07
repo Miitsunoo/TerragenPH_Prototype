@@ -2,9 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'business_profile.dart';
 import 'site_compare.dart';
@@ -20,7 +24,6 @@ const ink = Color(0xFF17261F);
 const mute = Color(0xFF667A6D);
 const lime = Color(0xFFCDEB7A);
 const line = Color(0xFFDDE6D8);
-const stage = Color(0xFFE3EBDD);
 
 void main() {
   runApp(const TerraGenPHApp());
@@ -403,7 +406,9 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
       return;
     }
     if (product.isEmpty) {
-      setState(() => _error = 'Enter the product or service you plan to offer.');
+      setState(
+        () => _error = 'Enter the product or service you plan to offer.',
+      );
       return;
     }
     widget.onSubmit(
@@ -1268,8 +1273,7 @@ class _AppHomePageState extends State<_AppHomePage> {
     _showMessage(context, message);
   }
 
-  void _removeFromCompare(String id) =>
-      setState(() => _compareIds.remove(id));
+  void _removeFromCompare(String id) => setState(() => _compareIds.remove(id));
 
   void _compareTopPicks() => setState(() {
     _compareIds
@@ -1632,74 +1636,74 @@ class _MapPage extends StatefulWidget {
   State<_MapPage> createState() => _MapPageState();
 }
 
+LatLng _toLatLng(MapProjection projection, Offset point) {
+  final coordinate = projection.unproject(point);
+  return LatLng(coordinate.latitude, coordinate.longitude);
+}
+
 class _MapPageState extends State<_MapPage> {
-  final _transform = TransformationController();
-  Size _viewport = Size.zero;
-  String? _lastSelected;
+  final _mapController = MapController();
+  bool _mapReady = false;
 
   @override
   void didUpdateWidget(covariant _MapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_lastSelected != widget.selected.id && _viewport != Size.zero) {
-      _lastSelected = widget.selected.id;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _centerSelected());
+    if (oldWidget.selected.id != widget.selected.id) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _centerSelected();
+      });
     }
   }
 
   @override
   void dispose() {
-    _transform.dispose();
+    _mapController.dispose();
     super.dispose();
   }
 
   void _centerSelected() {
-    if (!mounted || _viewport == Size.zero) return;
-    final scale = _transform.value
-        .getMaxScaleOnAxis()
-        .clamp(1.0, 3.0)
-        .toDouble();
-    final mapScale = math
-        .min(_viewport.width / 360, _viewport.height / 420)
-        .toDouble();
-    final mapLeft = (_viewport.width - 360 * mapScale) / 2;
-    final mapTop = (_viewport.height - 420 * mapScale) / 2;
-    final cellCenter = Offset(
-      mapLeft + (widget.selected.x + 0.5) * gridCellSize * mapScale,
-      mapTop + (widget.selected.y + 0.5) * gridCellSize * mapScale,
+    if (!_mapReady) return;
+    final center = _toLatLng(
+      widget.city.projection,
+      Offset(
+        (widget.selected.x + 0.5) * gridCellSize,
+        (widget.selected.y + 0.5) * gridCellSize,
+      ),
     );
-    final focal = Offset(_viewport.width / 2, _viewport.height / 2);
-    _transform.value = Matrix4.identity()
-      ..translate(
-        focal.dx - cellCenter.dx * scale,
-        focal.dy - cellCenter.dy * scale,
-      )
-      ..scale(scale);
+    _mapController.move(center, _mapController.camera.zoom);
   }
 
   void _zoom(double amount) {
-    final currentScale = _transform.value.getMaxScaleOnAxis();
-    final nextScale = (currentScale + amount).clamp(1.0, 3.0).toDouble();
-    final focal = Offset(_viewport.width / 2, _viewport.height / 2);
-    final scenePoint = _transform.toScene(focal);
-    _transform.value = Matrix4.identity()
-      ..translate(
-        focal.dx - scenePoint.dx * nextScale,
-        focal.dy - scenePoint.dy * nextScale,
-      )
-      ..scale(nextScale);
+    if (!_mapReady) return;
+    final camera = _mapController.camera;
+    final nextZoom = (camera.zoom + amount).clamp(11.0, 19.0).toDouble();
+    _mapController.move(camera.center, nextZoom);
   }
 
-  void _tapMap(Offset position, Size size) {
-    final mapScale = math.min(size.width / 360, size.height / 420).toDouble();
-    final left = (size.width - 360 * mapScale) / 2;
-    final top = (size.height - 420 * mapScale) / 2;
-    final x = (position.dx - left) / mapScale;
-    final y = (position.dy - top) / mapScale;
-    final cellX = (x / gridCellSize).floor();
-    final cellY = (y / gridCellSize).floor();
+  void _tapMap(LatLng point) {
+    final projected = widget.city.projection.project(
+      point.latitude,
+      point.longitude,
+    );
+    final cellX = (projected.dx / gridCellSize).floor();
+    final cellY = (projected.dy / gridCellSize).floor();
     final id = '$cellX-$cellY';
     if (widget.result.cell(id) != null) {
       widget.onSelectCell(id);
+    }
+  }
+
+  Future<void> _openOpenStreetMapAttribution() async {
+    final opened = await launchUrl(
+      Uri.parse('https://www.openstreetmap.org/copyright'),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open the OpenStreetMap attribution page.'),
+        ),
+      );
     }
   }
 
@@ -1763,28 +1767,34 @@ class _MapPageState extends State<_MapPage> {
         )
         .length;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        _viewport = Size(constraints.maxWidth, constraints.maxHeight);
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: InteractiveViewer(
-                transformationController: _transform,
-                minScale: 1,
-                maxScale: 3,
-                boundaryMargin: const EdgeInsets.all(120),
-                child: SizedBox(
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (details) => _tapMap(
-                      details.localPosition,
-                      Size(constraints.maxWidth, constraints.maxHeight),
-                    ),
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: FlutterMap(
+            mapController: _mapController,
+            options: MapOptions(
+              initialCenter: _toLatLng(
+                widget.city.projection,
+                const Offset(180, 210),
+              ),
+              initialZoom: 12.5,
+              minZoom: 11,
+              maxZoom: 19,
+              onMapReady: () => _mapReady = true,
+              onTap: (_, point) => _tapMap(point),
+            ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                maxNativeZoom: 19,
+                userAgentPackageName: 'com.terragenph.terragen_ph',
+              ),
+              Builder(
+                builder: (context) => IgnorePointer(
+                  child: SizedBox.expand(
                     child: CustomPaint(
                       painter: _CityMapPainter(
+                        camera: MapCamera.of(context),
                         city: widget.city,
                         cells: widget.result.cells,
                         selected: widget.selected,
@@ -1801,280 +1811,292 @@ class _MapPageState extends State<_MapPage> {
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              top: 10,
-              left: 12,
-              right: 12,
-              child: _ProfileBanner(
-                profile: widget.profile,
-                onEdit: widget.onEditProfile,
-              ),
-            ),
-            Positioned(
-              top: 62,
-              left: 12,
-              right: 12,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _LayerChip(
-                      label: 'Schools',
-                      selected: widget.layers['schools']!,
-                      markerColor: forest,
-                      onTap: () => widget.onLayerChanged('schools'),
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Foot traffic',
-                      selected: widget.layers['traffic']!,
-                      markerColor: const Color(0xFFC97A1C),
-                      onTap: () => widget.onLayerChanged('traffic'),
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Food stores',
-                      selected: widget.layers['businesses']!,
-                      markerColor: Colors.white,
-                      outlined: true,
-                      onTap: () => widget.onLayerChanged('businesses'),
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Open lots',
-                      selected: widget.layers['lots']!,
-                      markerColor: lime,
-                      outlined: true,
-                      onTap: () => widget.onLayerChanged('lots'),
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Hazards',
-                      selected: widget.hazardScreening,
-                      markerColor: const Color(0xFFB3382C),
-                      onTap: widget.onToggleHazards,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
-              right: 12,
-              top: 110,
-              child: Column(
-                children: [
-                  _MapControl(icon: Icons.add, onTap: () => _zoom(0.6)),
-                  const SizedBox(height: 7),
-                  _MapControl(icon: Icons.remove, onTap: () => _zoom(-0.6)),
-                  const SizedBox(height: 7),
-                  _MapControl(
-                    icon: Icons.my_location_outlined,
-                    onTap: widget.onBestSite,
+            ],
+          ),
+        ),
+        Positioned(
+          right: 12,
+          bottom: 258 + sheetExtra,
+          child: Material(
+            color: Colors.white.withValues(alpha: 0.94),
+            borderRadius: BorderRadius.circular(8),
+            elevation: 2,
+            child: InkWell(
+              onTap: _openOpenStreetMapAttribution,
+              borderRadius: BorderRadius.circular(8),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Text(
+                  '© OpenStreetMap contributors',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 10,
+                    decoration: TextDecoration.underline,
                   ),
-                ],
+                ),
               ),
             ),
-            Positioned(
-              left: 12,
-              bottom: 258 + sheetExtra,
-              child: _ScoreLegend(showHazard: widget.hazardScreening),
-            ),
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Color(0x33244835),
-                      blurRadius: 24,
-                      offset: Offset(0, -6),
-                    ),
-                  ],
+          ),
+        ),
+        Positioned(
+          top: 10,
+          left: 12,
+          right: 12,
+          child: _ProfileBanner(
+            profile: widget.profile,
+            onEdit: widget.onEditProfile,
+          ),
+        ),
+        Positioned(
+          top: 62,
+          left: 12,
+          right: 12,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _LayerChip(
+                  label: 'Schools',
+                  selected: widget.layers['schools']!,
+                  markerColor: forest,
+                  onTap: () => widget.onLayerChanged('schools'),
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                const SizedBox(width: 7),
+                _LayerChip(
+                  label: 'Foot traffic',
+                  selected: widget.layers['traffic']!,
+                  markerColor: const Color(0xFFC97A1C),
+                  onTap: () => widget.onLayerChanged('traffic'),
+                ),
+                const SizedBox(width: 7),
+                _LayerChip(
+                  label: 'Food stores',
+                  selected: widget.layers['businesses']!,
+                  markerColor: Colors.white,
+                  outlined: true,
+                  onTap: () => widget.onLayerChanged('businesses'),
+                ),
+                const SizedBox(width: 7),
+                _LayerChip(
+                  label: 'Open lots',
+                  selected: widget.layers['lots']!,
+                  markerColor: lime,
+                  outlined: true,
+                  onTap: () => widget.onLayerChanged('lots'),
+                ),
+                const SizedBox(width: 7),
+                _LayerChip(
+                  label: 'Hazards',
+                  selected: widget.hazardScreening,
+                  markerColor: const Color(0xFFB3382C),
+                  onTap: widget.onToggleHazards,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Positioned(
+          right: 12,
+          top: 110,
+          child: Column(
+            children: [
+              _MapControl(icon: Icons.add, onTap: () => _zoom(0.6)),
+              const SizedBox(height: 7),
+              _MapControl(icon: Icons.remove, onTap: () => _zoom(-0.6)),
+              const SizedBox(height: 7),
+              _MapControl(
+                icon: Icons.my_location_outlined,
+                onTap: widget.onBestSite,
+              ),
+            ],
+          ),
+        ),
+        Positioned(
+          left: 12,
+          bottom: 258 + sheetExtra,
+          child: _ScoreLegend(showHazard: widget.hazardScreening),
+        ),
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              boxShadow: [
+                BoxShadow(
+                  color: Color(0x33244835),
+                  blurRadius: 24,
+                  offset: Offset(0, -6),
+                ),
+              ],
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 11),
+                    decoration: BoxDecoration(
+                      color: line,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 38,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 11),
-                        decoration: BoxDecoration(
-                          color: line,
-                          borderRadius: BorderRadius.circular(3),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.selected.id == widget.result.best.id
+                                  ? (widget.profile.hasLocation
+                                        ? 'Top pick near ${widget.profile.barangay}'
+                                        : 'Top pick in Valenzuela')
+                                  : (isOtherLocation
+                                        ? 'Other location option · city-wide score'
+                                        : 'Selected block'),
+                              style: const TextStyle(color: mute, fontSize: 12),
+                            ),
+                            Text(
+                              'Near ${widget.selected.zone}',
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              '$nearbyTotal foot-traffic sources · '
+                              '${nearby(widget.city.businesses, countReach)} food stores · '
+                              '${nearby(widget.city.lots, 1.1 * widget.city.scoringSettings.lotReachMeters / 400)} open lots',
+                              style: const TextStyle(color: mute, fontSize: 12),
+                            ),
+                            if (nearbyText.isNotEmpty)
+                              Text(
+                                'Nearby: $nearbyText',
+                                style: const TextStyle(
+                                  color: mute,
+                                  fontSize: 12,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(width: 6),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          RichText(
+                            text: TextSpan(
+                              style: const TextStyle(
+                                color: forest,
+                                fontSize: 38,
+                                height: 1,
+                                fontWeight: FontWeight.w800,
+                              ),
                               children: [
-                                Text(
-                                  widget.selected.id ==
-                                          widget.result.best.id
-                                      ? (widget.profile.hasLocation
-                                            ? 'Top pick near ${widget.profile.barangay}'
-                                            : 'Top pick in Valenzuela')
-                                      : (isOtherLocation
-                                            ? 'Other location option · city-wide score'
-                                            : 'Selected block'),
-                                  style: const TextStyle(
-                                    color: mute,
-                                    fontSize: 12,
-                                  ),
+                                TextSpan(
+                                  text: unsuitable ? '–' : '$shownScore',
                                 ),
-                                Text(
-                                  'Near ${widget.selected.zone}',
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  '$nearbyTotal foot-traffic sources · '
-                                  '${nearby(widget.city.businesses, countReach)} food stores · '
-                                  '${nearby(widget.city.lots, 1.1 * widget.city.scoringSettings.lotReachMeters / 400)} open lots',
-                                  style: const TextStyle(
-                                    color: mute,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                if (nearbyText.isNotEmpty)
-                                  Text(
-                                    'Nearby: $nearbyText',
-                                    style: const TextStyle(
+                                if (!unsuitable)
+                                  const TextSpan(
+                                    text: '/100',
+                                    style: TextStyle(
                                       color: mute,
-                                      fontSize: 12,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              RichText(
-                                text: TextSpan(
-                                  style: const TextStyle(
-                                    color: forest,
-                                    fontSize: 38,
-                                    height: 1,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                  children: [
-                                    TextSpan(text: unsuitable ? '–' : '$shownScore'),
-                                    if (!unsuitable)
-                                      const TextSpan(
-                                        text: '/100',
-                                        style: TextStyle(
-                                          color: mute,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              _RatingPill(label: rating.$1, color: rating.$2),
-                            ],
-                          ),
-                        ],
-                      ),
-                      if (findings.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        _SafetyNote(assessment: selected.safety),
-                      ],
-                      const SizedBox(height: 12),
-                      for (var index = 0; index < 3; index++)
-                        _FactorBar(
-                          label: const [
-                            'Foot traffic',
-                            'Low competition',
-                            'Lot availability',
-                          ][index],
-                          value: index == 1
-                              ? 100 - widget.selected.factors[index]
-                              : widget.selected.factors[index],
-                        ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          OutlinedButton(
-                            onPressed: widget.onSaveSite,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: forest,
-                              side: const BorderSide(color: line),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                            ),
-                            child: Text(
-                              widget.isSaved ? 'Saved ✓' : 'Save site',
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          OutlinedButton(
-                            onPressed: widget.onToggleCompare,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: forest,
-                              side: const BorderSide(color: line),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                            ),
-                            child: Text(
-                              widget.isComparing
-                                  ? 'Comparing ✓'
-                                  : widget.compareCount > 0
-                                  ? 'Compare ${widget.compareCount}/$maxCompareSites'
-                                  : 'Compare',
-                            ),
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: widget.onShowLots,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: forest,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                              ),
-                              child: const Text(
-                                'Commercial space',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12.5),
-                              ),
-                            ),
-                          ),
+                          const SizedBox(height: 4),
+                          _RatingPill(label: rating.$1, color: rating.$2),
                         ],
                       ),
                     ],
                   ),
-                ),
+                  if (findings.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    _SafetyNote(assessment: selected.safety),
+                  ],
+                  const SizedBox(height: 12),
+                  for (var index = 0; index < 3; index++)
+                    _FactorBar(
+                      label: const [
+                        'Foot traffic',
+                        'Low competition',
+                        'Lot availability',
+                      ][index],
+                      value: index == 1
+                          ? 100 - widget.selected.factors[index]
+                          : widget.selected.factors[index],
+                    ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton(
+                        onPressed: widget.onSaveSite,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: forest,
+                          side: const BorderSide(color: line),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                        ),
+                        child: Text(widget.isSaved ? 'Saved ✓' : 'Save site'),
+                      ),
+                      const SizedBox(width: 9),
+                      OutlinedButton(
+                        onPressed: widget.onToggleCompare,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: forest,
+                          side: const BorderSide(color: line),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                        ),
+                        child: Text(
+                          widget.isComparing
+                              ? 'Comparing ✓'
+                              : widget.compareCount > 0
+                              ? 'Compare ${widget.compareCount}/$maxCompareSites'
+                              : 'Compare',
+                        ),
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: widget.onShowLots,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: forest,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          child: const Text(
+                            'Commercial space',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }
 
 class _CityMapPainter extends CustomPainter {
   const _CityMapPainter({
+    required this.camera,
     required this.city,
     required this.cells,
     required this.selected,
@@ -2090,6 +2112,7 @@ class _CityMapPainter extends CustomPainter {
   });
 
   /// Foot-traffic sources to draw (already filtered for the business).
+  final MapCamera camera;
   final List<TrafficSource> trafficSources;
   final double Function(TrafficKind kind) trafficWeight;
 
@@ -2111,22 +2134,35 @@ class _CityMapPainter extends CustomPainter {
   final Set<String> alternativeIds;
   final bool Function(String storeType) isDirectCompetitor;
 
+  Offset _screenLatLng(LatLng point) {
+    final screen = camera.latLngToScreenPoint(point);
+    return Offset(screen.x, screen.y);
+  }
+
+  Offset _screenPoint(Offset point) =>
+      _screenLatLng(_toLatLng(city.projection, point));
+
+  ui.Path _cellPath(SiteCell cell) {
+    final left = cell.x * gridCellSize + 1;
+    final top = cell.y * gridCellSize + 1;
+    final right = (cell.x + 1) * gridCellSize - 1;
+    final bottom = (cell.y + 1) * gridCellSize - 1;
+    return ui.Path()..addPolygon([
+      _screenPoint(Offset(left, top)),
+      _screenPoint(Offset(right, top)),
+      _screenPoint(Offset(right, bottom)),
+      _screenPoint(Offset(left, bottom)),
+    ], true);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawColor(stage, BlendMode.src);
-    final scale = math.min(size.width / 360, size.height / 420).toDouble();
-    final left = (size.width - 360 * scale) / 2;
-    final top = (size.height - 420 * scale) / 2;
-    canvas.save();
-    canvas.translate(left, top);
-    canvas.scale(scale);
-
-    final fill = Paint()..color = const Color(0xFFF3F7EF);
+    final fill = Paint()..color = const Color(0x20F3F7EF);
     final border = Paint()
       ..color = const Color(0xFFC4D2BD)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
-    final cityPath = Path();
+    final cityPath = ui.Path();
     for (final barangay in city.barangays) {
       for (final ring in barangay.rings) {
         final path = _ringPath(ring);
@@ -2140,59 +2176,55 @@ class _CityMapPainter extends CustomPainter {
     canvas.clipPath(cityPath);
     for (final cell in cells) {
       final isAlternative = alternativeIds.contains(cell.id);
-      final cellRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          cell.x * gridCellSize + 1,
-          cell.y * gridCellSize + 1,
-          gridCellSize - 2,
-          gridCellSize - 2,
-        ),
-        const Radius.circular(4),
-      );
+      final cellPath = _cellPath(cell);
       if (screening && cell.isUnsuitable) {
-        _paintHatched(canvas, cellRect);
+        _paintHatched(canvas, cellPath);
         continue;
       }
-      canvas.drawRRect(
-        cellRect,
+      canvas.drawPath(
+        cellPath,
         Paint()
           ..color = heatColor(isAlternative ? cell.openHeat : cell.heat)
               .withValues(
                 alpha: focusBarangay == null || isAlternative
-                    ? 0.74
-                    : 0.74 * (0.4 + 0.6 * cell.fit),
+                    ? 0.68
+                    : 0.68 * (0.4 + 0.6 * cell.fit),
               ),
       );
       if (isAlternative) {
-        canvas.drawRRect(
-          cellRect,
+        canvas.drawPath(
+          cellPath,
           Paint()
             ..color = Colors.white
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2,
         );
-        canvas.drawRRect(
-          cellRect.deflate(1.4),
+        canvas.drawPath(
+          cellPath,
           Paint()
             ..color = ink
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1,
+            ..strokeWidth = 1.1,
         );
       }
     }
     for (final hazard in hazards) {
       final color = Color(hazard.kind.colorValue);
-      final reach =
-          (hazardRules[hazard.kind]?.reachMeters ?? 0) /
-          metersPerCell *
-          gridCellSize;
+      final reachMeters = hazardRules[hazard.kind]?.reachMeters ?? 0;
+      final center = _screenPoint(hazard.location);
+      final north = const Distance().offset(
+        _toLatLng(city.projection, hazard.location),
+        reachMeters,
+        0,
+      );
+      final reach = (_screenLatLng(north) - center).distance;
       canvas.drawCircle(
-        hazard.location,
+        center,
         reach,
         Paint()..color = color.withValues(alpha: 0.10),
       );
       canvas.drawCircle(
-        hazard.location,
+        center,
         reach,
         Paint()
           ..color = color.withValues(alpha: 0.7)
@@ -2203,8 +2235,9 @@ class _CityMapPainter extends CustomPainter {
     for (final source in trafficSources) {
       final color = Color(source.kind.colorValue);
       final alpha = 0.55 + 0.45 * trafficWeight(source.kind);
+      final location = _screenPoint(source.location);
       final rect = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: source.location, width: 9, height: 9),
+        Rect.fromCenter(center: location, width: 9, height: 9),
         const Radius.circular(2.2),
       );
       canvas.drawRRect(rect, Paint()..color = color.withValues(alpha: alpha));
@@ -2215,20 +2248,21 @@ class _CityMapPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.1,
       );
-      _paintGlyph(canvas, source.kind.glyph, source.location, 5.6);
+      _paintGlyph(canvas, source.kind.glyph, location, 5.6);
     }
     if (layers['schools'] ?? false) {
       for (final school in city.schools) {
+        final location = _screenPoint(school.location);
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromCenter(center: school.location, width: 10, height: 10),
+            Rect.fromCenter(center: location, width: 10, height: 10),
             const Radius.circular(2.5),
           ),
           Paint()..color = forest,
         );
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromCenter(center: school.location, width: 10, height: 10),
+            Rect.fromCenter(center: location, width: 10, height: 10),
             const Radius.circular(2.5),
           ),
           Paint()
@@ -2240,11 +2274,12 @@ class _CityMapPainter extends CustomPainter {
     }
     if (layers['businesses'] ?? false) {
       for (final business in city.businesses) {
-        final path = Path()
-          ..moveTo(business.location.dx, business.location.dy - 5)
-          ..lineTo(business.location.dx + 5, business.location.dy)
-          ..lineTo(business.location.dx, business.location.dy + 5)
-          ..lineTo(business.location.dx - 5, business.location.dy)
+        final location = _screenPoint(business.location);
+        final path = ui.Path()
+          ..moveTo(location.dx, location.dy - 5)
+          ..lineTo(location.dx + 5, location.dy)
+          ..lineTo(location.dx, location.dy + 5)
+          ..lineTo(location.dx - 5, location.dy)
           ..close();
         // Dark diamonds are direct competitors for the chosen business.
         canvas.drawPath(
@@ -2263,9 +2298,10 @@ class _CityMapPainter extends CustomPainter {
     }
     if (layers['lots'] ?? false) {
       for (final lot in city.lots) {
-        canvas.drawCircle(lot.location, 4.2, Paint()..color = lime);
+        final location = _screenPoint(lot.location);
+        canvas.drawCircle(location, 4.2, Paint()..color = lime);
         canvas.drawCircle(
-          lot.location,
+          location,
           4.2,
           Paint()
             ..color = forest
@@ -2275,8 +2311,8 @@ class _CityMapPainter extends CustomPainter {
       }
     }
     for (final hazard in hazards) {
-      final c = hazard.location;
-      final triangle = Path()
+      final c = _screenPoint(hazard.location);
+      final triangle = ui.Path()
         ..moveTo(c.dx, c.dy - 5.5)
         ..lineTo(c.dx + 5.5, c.dy + 4)
         ..lineTo(c.dx - 5.5, c.dy + 4)
@@ -2300,7 +2336,7 @@ class _CityMapPainter extends CustomPainter {
           text: barangay.name,
           style: TextStyle(
             color: forest.withValues(alpha: 0.8),
-            fontSize: barangay.isLarge ? 5.6 : 4,
+            fontSize: barangay.isLarge ? 10 : 8,
             fontWeight: FontWeight.w600,
             shadows: const [Shadow(color: Colors.white, blurRadius: 2)],
           ),
@@ -2309,10 +2345,7 @@ class _CityMapPainter extends CustomPainter {
       )..layout();
       text.paint(
         canvas,
-        Offset(
-          barangay.label.dx - text.width / 2,
-          barangay.label.dy - text.height / 2,
-        ),
+        _screenPoint(barangay.label) - Offset(text.width / 2, text.height / 2),
       );
     }
 
@@ -2335,33 +2368,24 @@ class _CityMapPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     canvas.drawPath(cityPath, cityBorder);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          selected.x * gridCellSize + 1,
-          selected.y * gridCellSize + 1,
-          gridCellSize - 2,
-          gridCellSize - 2,
-        ),
-        const Radius.circular(4),
-      ),
+    canvas.drawPath(
+      _cellPath(selected),
       Paint()
         ..color = forest
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
-    canvas.restore();
   }
 
   /// Grey diagonal hatching marks a block that is too close to a hazard.
-  void _paintHatched(Canvas canvas, RRect rect) {
+  void _paintHatched(Canvas canvas, ui.Path path) {
     canvas.save();
-    canvas.clipRRect(rect);
-    canvas.drawRRect(rect, Paint()..color = const Color(0xFFD3DAD5));
+    canvas.clipPath(path);
+    canvas.drawPath(path, Paint()..color = const Color(0xFFD3DAD5));
     final stripe = Paint()
       ..color = const Color(0xFF7D8A83)
       ..strokeWidth = 1.1;
-    final box = rect.outerRect;
+    final box = path.getBounds();
     for (var d = -box.height; d < box.width; d += 3.6) {
       canvas.drawLine(
         Offset(box.left + d, box.bottom),
@@ -2387,12 +2411,14 @@ class _CityMapPainter extends CustomPainter {
     text.paint(canvas, center - Offset(text.width / 2, text.height / 2));
   }
 
-  Path _ringPath(List<Offset> ring) {
-    final path = Path();
+  ui.Path _ringPath(List<Offset> ring) {
+    final path = ui.Path();
     if (ring.isEmpty) return path;
-    path.moveTo(ring.first.dx, ring.first.dy);
+    final first = _screenPoint(ring.first);
+    path.moveTo(first.dx, first.dy);
     for (final point in ring.skip(1)) {
-      path.lineTo(point.dx, point.dy);
+      final screen = _screenPoint(point);
+      path.lineTo(screen.dx, screen.dy);
     }
     return path..close();
   }
@@ -2854,11 +2880,7 @@ class _ModelPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const names = [
-      'Foot traffic',
-      'Competition density',
-      'Lot availability',
-    ];
+    const names = ['Foot traffic', 'Competition density', 'Lot availability'];
     const explanations = [
       (
         'Grid the city',
@@ -3041,7 +3063,11 @@ class _ModelPage extends StatelessWidget {
                   const Expanded(
                     child: Text(
                       'Hide blocks near places that are unsafe or unclean for this business.',
-                      style: TextStyle(color: mute, fontSize: 12.5, height: 1.4),
+                      style: TextStyle(
+                        color: mute,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
                     ),
                   ),
                   Switch(
@@ -3093,7 +3119,10 @@ class _ModelPage extends StatelessWidget {
               if (hazardScreening)
                 Text(
                   '${result.unsuitableCount} of ${result.cells.length} blocks are ruled out for this business.',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               const SizedBox(height: 8),
               const Text(
@@ -3131,12 +3160,30 @@ class _ModelPage extends StatelessWidget {
           child: Column(
             children: [
               for (final step in const <(String, String)>[
-        ('Choose your business', 'Tap the bar at the top of the map. Pick your business, the items you sell and, if you like, a preferred barangay.'),
-        ('Read the map', 'Red means a higher score and blue means a lower score. Tap any block to see its score, nearby places and open lots.'),
-        ('Check safety', 'Tap Hazards on the map to hide or show blocks that are too close to hazards. A block with a caution note is allowed, but look at it closely first.'),
-        ('Compare sites', 'Tap Compare on a block. Add up to 3, then open the Compare tab to see them side by side.'),
-        ('Find a space', 'Tap Commercial space on a block to see listings nearby. Save a listing or send an inquiry.'),
-        ('Save and follow up', 'Tap Save on blocks and listings you like. Manage them, and the inquiries you sent, in the Saved tab.'),
+                (
+                  'Choose your business',
+                  'Tap the bar at the top of the map. Pick your business, the items you sell and, if you like, a preferred barangay.',
+                ),
+                (
+                  'Read the map',
+                  'Red means a higher score and blue means a lower score. Tap any block to see its score, nearby places and open lots.',
+                ),
+                (
+                  'Check safety',
+                  'Tap Hazards on the map to hide or show blocks that are too close to hazards. A block with a caution note is allowed, but look at it closely first.',
+                ),
+                (
+                  'Compare sites',
+                  'Tap Compare on a block. Add up to 3, then open the Compare tab to see them side by side.',
+                ),
+                (
+                  'Find a space',
+                  'Tap Commercial space on a block to see listings nearby. Save a listing or send an inquiry.',
+                ),
+                (
+                  'Save and follow up',
+                  'Tap Save on blocks and listings you like. Manage them, and the inquiries you sent, in the Saved tab.',
+                ),
               ])
                 ExpansionTile(
                   tilePadding: EdgeInsets.zero,
@@ -3349,8 +3396,7 @@ class _ComparePage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(width: 76, child: ColoredBox(color: paper)),
-                for (var i = 0; i < cells.length; i++)
-                  _headerCell(i, cells[i]),
+                for (var i = 0; i < cells.length; i++) _headerCell(i, cells[i]),
               ],
             ),
           ),
@@ -3414,9 +3460,9 @@ class _ComparePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cells = [
-      for (final id in ids) result.cell(id),
-    ].whereType<SiteCell>().toList();
+    final cells = [for (final id in ids) result.cell(id)]
+        .whereType<SiteCell>()
+        .toList();
     final count = cells.length;
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
@@ -3743,18 +3789,21 @@ class _SavedPageState extends State<_SavedPage> {
   @override
   Widget build(BuildContext context) {
     final lotCount = widget.city.lots.length;
-    final sites = widget.savedSites.keys
-        .map((id) => widget.result.cell(id))
-        .whereType<SiteCell>()
-        .toList()
-      ..sort((a, b) => a.score.compareTo(b.score));
+    final sites =
+        widget.savedSites.keys
+            .map((id) => widget.result.cell(id))
+            .whereType<SiteCell>()
+            .toList()
+          ..sort((a, b) => a.score.compareTo(b.score));
     final listings =
         widget.savedListings.where((i) => i >= 0 && i < lotCount).toList()
           ..sort();
     final inquiries =
         widget.inquiries.keys.where((i) => i >= 0 && i < lotCount).toList()
           ..sort();
-    final sentCount = inquiries.where((i) => widget.inquiries[i] == true).length;
+    final sentCount = inquiries
+        .where((i) => widget.inquiries[i] == true)
+        .length;
 
     final List<Widget> body;
     if (_tab == 0) {
@@ -3771,8 +3820,7 @@ class _SavedPageState extends State<_SavedPage> {
           ? const [
               _EmptyState(
                 title: 'No saved listings yet',
-                message:
-                    'Open Commercial space on a block and choose Save on a listing.',
+                message: 'Open Commercial space on a block and choose Save on a listing.',
               ),
             ]
           : [
@@ -3831,7 +3879,8 @@ class _SavedPageState extends State<_SavedPage> {
       children: [
         const _PageHeading(
           title: 'Saved',
-          subtitle: 'Your saved sites and listings, and the inquiries you sent.',
+          subtitle:
+              'Your saved sites and listings, and the inquiries you sent.',
         ),
         _SegmentSelector(
           labels: [

@@ -78,9 +78,10 @@ const _W _food = {
   TrafficKind.park: 0.3,
 };
 
-/// Weights for the business types the mockup models explicitly.
+/// Weights for the business types the mockup models explicitly (its
+/// carinderia is the Eatery type and its milk tea shop is the Café type).
 const Map<String, _W> _typeWeights = {
-  'Carinderia': {
+  'Eatery': {
     TrafficKind.factory: 1.0,
     TrafficKind.market: 0.8,
     TrafficKind.office: 0.6,
@@ -88,7 +89,7 @@ const Map<String, _W> _typeWeights = {
     TrafficKind.construction: 0.5,
     TrafficKind.govt: 0.3,
   },
-  'Milk tea shop': {
+  'Cafe': {
     TrafficKind.mall: 0.8,
     TrafficKind.park: 0.5,
     TrafficKind.terminal: 0.5,
@@ -272,22 +273,10 @@ const HazardRules robustHazardRules = {
 const Set<String> _foodHandlingRetail = {
   'Sari-sari store',
   'Mini grocery',
-  'Market stall',
   'Water refilling',
 };
-const Set<String> _healthTypes = {'Pharmacy', 'Clinic', 'Diagnostic lab'};
-const Set<String> _robustTypes = {
-  'Hardware',
-  'LPG',
-  'Auto repair',
-  'Motorcycle shop',
-  'Car wash',
-  'Vulcanizing',
-  'Workshop',
-  'Warehouse',
-  'Logistics hub',
-  'Recycling',
-};
+const Set<String> _healthTypes = {'Pharmacy'};
+const Set<String> _robustTypes = {'Hardware', 'Auto parts'};
 
 /// Safe distances for [type].
 HazardRules hazardRulesFor(BusinessType type) {

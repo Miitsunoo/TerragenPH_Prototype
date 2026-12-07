@@ -93,7 +93,7 @@ void main() {
       expect(pharmacy.hazardRules[HazardKind.sewage]!.unsuitableWithin, 0);
       expect(pharmacy.hazardRules[HazardKind.sewage]!.cautionWithin, 250);
       expect(
-        _profile('Carinderia').hazardRules[HazardKind.dump]!.unsuitableWithin,
+        _profile('Eatery').hazardRules[HazardKind.dump]!.unsuitableWithin,
         250,
       );
       expect(hardware.hazardRules[HazardKind.sewage]!.isActive, isFalse);
@@ -101,7 +101,7 @@ void main() {
   });
 
   group('Safety assessment', () {
-    final rules = _profile('Carinderia').hazardRules;
+    final rules = _profile('Eatery').hazardRules;
 
     test('Rules out blocks inside the unsuitable distance', () {
       final result = assessSafety(
@@ -182,7 +182,7 @@ void main() {
     test('Hazard screening rules out and flags blocks near hazards', () async {
       final city = await CityData.loadBundled();
       final scorer = SiteScorer(city);
-      final profile = _profile('Carinderia', 'Lunch sets');
+      final profile = _profile('Eatery', 'Lunch sets');
       final on = scorer.compute(
         schoolRadiusMeters: 500,
         useEntropy: true,
@@ -261,7 +261,7 @@ void main() {
             schoolRadiusMeters: 500,
             useEntropy: true,
             customWeights: _weights,
-            profile: _profile('Carinderia'),
+            profile: _profile('Eatery'),
           )
           .cell(probe.id)!
           .safety

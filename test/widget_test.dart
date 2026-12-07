@@ -16,12 +16,22 @@ Future<void> _pumpUntilSignIn(WidgetTester tester) async {
   expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
 }
 
+Future<void> _signIn(WidgetTester tester) async {
+  await tester.pumpWidget(
+    const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
+  );
+  await _pumpUntilSignIn(tester);
+  await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('Sign-in opens the map and app sections', (tester) async {
+  testWidgets('Sign-in opens the map and the app sections', (tester) async {
     // A tall surface keeps the whole setup form on screen.
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
@@ -33,6 +43,7 @@ void main() {
     await _pumpUntilSignIn(tester);
 
     expect(find.text('Find the corner\nworth opening on.'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
@@ -49,40 +60,169 @@ void main() {
     await tester.pump();
     expect(find.text('Choose your business type first.'), findsOneWidget);
 
-    await tester.tap(find.text('Milk tea shop'));
+    await tester.tap(find.text('Café / Beverage Kiosk'));
     await tester.pump();
     await tester.tap(submit);
     await tester.pump();
-    expect(find.text('Enter the product or service you plan to offer.'), findsOneWidget);
+    expect(
+      find.text('Choose or add at least one item you plan to sell.'),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.text('Classic milk tea'));
+    await tester.tap(find.text('Milk tea'));
     await tester.pump();
     await tester.tap(submit);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Classic milk tea · Milk tea shop'), findsOneWidget);
+    expect(find.text('Milk tea · Café / Beverage Kiosk'), findsOneWidget);
     expect(find.text('Anywhere in Valenzuela'), findsOneWidget);
     expect(find.text('TerraGenPH'), findsOneWidget);
     expect(find.text('Valenzuela City · 33 barangays'), findsOneWidget);
     expect(find.text('Top pick in Valenzuela'), findsOneWidget);
 
-    await tester.tap(find.text('Ranking').last);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Best blocks'), findsOneWidget);
+    // The map legend uses the research walkthrough's terms.
+    expect(find.text('Customer infra'), findsOneWidget);
+    expect(find.text('Competitors'), findsOneWidget);
+    expect(find.text('Available space'), findsWidgets);
 
-    await tester.tap(find.text('Model').last);
+    // Tabs: Map, Compare, Message, Saved, Profile (there is no Ranking tab).
+    expect(find.text('Ranking'), findsNothing);
+    await tester.tap(find.text('Compare').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Nothing to compare yet'), findsOneWidget);
+    expect(find.text('Save analysis'), findsOneWidget);
+    expect(find.text('Add location'), findsOneWidget);
+
+    await tester.tap(find.text('Message').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('No messages yet'), findsOneWidget);
+
+    await tester.tap(find.text('Saved').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('No saved listings yet'), findsOneWidget);
+
+    await tester.tap(find.text('Profile').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Save changes'), findsOneWidget);
+
+    // Scoring and safety settings open from the map's sliders button.
+    await tester.tap(find.text('Map').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('How scores work'), findsOneWidget);
     expect(find.text('Auto (Entropy)'), findsOneWidget);
   });
 
-  testWidgets('Setup offers every kind of business, not only food', (
+  testWidgets('Setup offers the 14 business types from the walkthrough', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _signIn(tester);
+
+    // The business types are all listed, with no category step.
+    expect(find.text('Eatery / Karinderya / Food Stall'), findsOneWidget);
+    expect(find.text('Sari-Sari Store / Convenience Store'), findsOneWidget);
+    expect(find.text('Pet Supplies & Feeds Store'), findsOneWidget);
+    expect(find.text('Retail & shops'), findsNothing);
+
+    // Search narrows the list.
+    await tester.enterText(find.byType(TextField).first, 'pharm');
+    await tester.pump();
+    expect(find.text('Pharmacy / Drugstore'), findsOneWidget);
+    expect(find.text('Sari-Sari Store / Convenience Store'), findsNothing);
+    // "Other business" is always offered so nothing is left out.
+    expect(find.text('Other business'), findsOneWidget);
+
+    await tester.tap(find.text('Pharmacy / Drugstore'));
+    await tester.pump();
+    await tester.tap(find.text('OTC medicines'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Show my heatmap'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('OTC medicines · Pharmacy / Drugstore'), findsOneWidget);
+  });
+
+  testWidgets('Setup lets you sell several items, with Select all', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _signIn(tester);
+    await tester.tap(find.text('Café / Beverage Kiosk'));
+    await tester.pump();
+    expect(find.text('Select all'), findsOneWidget);
+    expect(
+      find.text('Choose at least one item. You can sell several.'),
+      findsOneWidget,
+    );
+
+    // Pick two recommended items.
+    await tester.tap(find.text('Milk tea'));
+    await tester.pump();
+    await tester.tap(find.text('Hot coffee'));
+    await tester.pump();
+    expect(find.text('2 items selected'), findsOneWidget);
+
+    // Add one of your own.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Add another item'),
+      'Boba pearls',
+    );
+    await tester.tap(find.byTooltip('Add item'));
+    await tester.pump();
+    expect(find.text('3 items selected'), findsOneWidget);
+    expect(find.text('Boba pearls'), findsOneWidget);
+
+    // Select all adds the rest of the recommended items and keeps yours.
+    await tester.tap(find.text('Select all'));
+    await tester.pump();
+    expect(find.text('7 items selected'), findsOneWidget);
+    expect(find.text('Clear all'), findsOneWidget);
+
+    // Clear all removes the recommended ones but keeps yours.
+    await tester.tap(find.text('Clear all'));
+    await tester.pump();
+    expect(find.text('1 item selected'), findsOneWidget);
+    expect(find.text('Select all'), findsOneWidget);
+  });
+
+  testWidgets('Selecting all recommended items shows "All items"', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _signIn(tester);
+    await tester.tap(find.text('Bakery / Bakeshop'));
+    await tester.pump();
+    await tester.tap(find.text('Select all'));
+    await tester.pump();
+    expect(find.text('5 items selected'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Show my heatmap'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('All items · Bakery / Bakeshop'), findsOneWidget);
+  });
+
+  testWidgets('Forgot password checks the account email', (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -90,33 +230,26 @@ void main() {
       const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
     );
     await _pumpUntilSignIn(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
 
-    // Browse by category.
-    expect(find.text('Sari-sari store'), findsNothing);
-    await tester.tap(find.text('Retail & shops'));
+    await tester.tap(find.text('Forgot password?'));
     await tester.pump();
-    expect(find.text('Sari-sari store'), findsOneWidget);
-    expect(find.text('Milk tea shop'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Forgot password'), findsOneWidget);
 
-    // Search across all categories.
-    await tester.enterText(find.byType(TextField).first, 'pharm');
+    final fields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.at(0), 'nobody@example.com');
+    await tester.enterText(fields.at(1), 'secret123');
+    await tester.enterText(fields.at(2), 'secret123');
+    await tester.tap(find.text('Update password'));
     await tester.pump();
-    expect(find.text('Pharmacy / drugstore'), findsOneWidget);
-    expect(find.text('Sari-sari store'), findsNothing);
-    // "Other business" is always offered so nothing is left out.
-    expect(find.text('Other business'), findsOneWidget);
+    expect(find.text('No account uses that email.'), findsOneWidget);
 
-    await tester.tap(find.text('Pharmacy / drugstore'));
+    await tester.tap(find.text('Cancel'));
     await tester.pump();
-    await tester.tap(find.text('Medicines'));
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Show my heatmap'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(find.text('Medicines · Pharmacy / drugstore'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Forgot password'), findsNothing);
   });
 }

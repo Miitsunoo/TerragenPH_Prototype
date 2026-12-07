@@ -1,10 +1,18 @@
 # TerraGenPH
 
 TerraGenPH is a Flutter prototype for comparing storefront locations in
-Valenzuela City for almost any kind of small business. It includes a heatmap of
+Valenzuela City for small and start-up businesses. It includes a heatmap of
 scored city blocks, side-by-side site comparison, adjustable site-scoring
-priorities, saved sites and listings, and nearby commercial-space listings.
-The app has four tabs, as in the HTML mockup: Map, Compare, Model and Saved.
+priorities, saved sites and listings, owner inquiries, and nearby
+commercial-space listings.
+The app follows the research walkthrough (Walkthrough/Process - App) and has
+five tabs: **Map, Compare, Message, Saved and Profile**.
+
+## Sign in
+
+Log in, create an account, or use **Forgot password?** (prototype: there is no
+backend yet, so no email is sent. You confirm the account email and choose a new
+password).
 
 See [SYSTEM_FLOW.md](SYSTEM_FLOW.md) for the website, Firebase, and mobile-app
 data flow.
@@ -13,69 +21,82 @@ data flow.
 
 After signing in, the app asks for:
 
-1. **Business type** (required): browse 10 categories or search across all of
-   them. There are 62 types, plus **Other business** for anything not listed.
-   - Food & drink: carinderia, milk tea, bakery, fast food, snack stall, coffee,
-     restaurant, dessert, barbecue, juice bar, catering, bar & grill
-   - Retail & shops: sari-sari, mini grocery, market stall, clothing, school
-     supplies, gadgets, hardware, pet shop, gifts, water refilling, appliances,
-     flowers, LPG
-   - Personal & business services: laundry, salon, printing, internet cafe,
-     payment center, repair, tailoring, spa, photo studio, courier, travel
-   - Health & wellness: pharmacy, clinic, diagnostic lab, optical, veterinary, gym
-   - Education & childcare: tutorial center, daycare, arts school, skills school
-   - Automotive: auto repair, motorcycle shop, car wash, vulcanizing
-   - Lodging & property: dormitory, transient house, apartments, function hall
-   - Industrial & office: workshop, warehouse, logistics hub, co-working, recycling
-   - Entertainment: billiards & arcade, karaoke, kids play place
-2. **Product or service** (required): pick a suggestion or type your own.
+1. **Business type** (required): pick one of the 14 types from the walkthrough
+   or search (search also matches the items each type sells). **Other business**
+   is there for anything typed in.
+   Eatery / Karinderya / Food Stall, Café / Beverage Kiosk, Sari-Sari Store /
+   Convenience Store, Mini-Grocery / General Merchandise, Bakery / Bakeshop,
+   Pharmacy / Drugstore, Water Refilling / LPG Retail, Hardware & Construction
+   Supply, Auto & Motorcycle Parts / Repair, School & Office Supplies /
+   Printing, Laundry & Garment Care, Salon / Barbershop / Wellness, Electronics
+   & Gadget Shop, Pet Supplies & Feeds Store.
+2. **Items to be sold** (required): you can sell several. Tap the recommended
+   items for that type, or tap **Select all** when you sell everything listed
+   (it becomes **Clear all**). You can also type your own items with the add
+   button. Typed items are kept when you use Select all or Clear all. The
+   student demand used for schools is the average across your items.
 3. **Preferred location** (optional): a barangay, or "Anywhere in Valenzuela".
 
-The heatmap, compare and model pages are built from those answers. Tap the
-banner at the top of the map to edit them. The type catalog is in
-`lib/business_catalog.dart` and the scoring rules are in
-`lib/business_profile.dart` and `lib/site_scoring.dart`:
+The heatmap and compare pages are built from those answers. Tap the banner at
+the top of the map to edit them (the heatmap regenerates). The type catalog is
+in `lib/business_catalog.dart` and the scoring rules are in
+`lib/business_profile.dart`, `lib/site_context.dart` and `lib/site_scoring.dart`.
+
+## The tabs
+
+- **Map.** Shows the heatmap. The legend chips are Customer infra, Competitors
+  (same business type counts as a competitor), Available space and Hazards.
+  Tapping a block gives its suitability rating, what the grid contains (nearby
+  infra, competitors, available space), and buttons to **Save site**,
+  **Compare this site** and **Available space**. Available space lists the
+  nearby listings with the price, location, owner, contact, a picture, and Save
+  and Send inquiry buttons. The sliders button on the map opens **Scoring and
+  safety** (the old Model page): factor weights, which places count as customer
+  infrastructure, hazard screening and a how-to guide.
+- **Compare.** Kept simple: a score card for each block (A, B, C; the best one
+  is outlined), one bar per factor (foot traffic, low competition, space
+  availability; longer is better), any hazard warnings and a short **Decision
+  recommendation**. **See full comparison** opens the detailed table (nearby
+  infra, competitors, available space, hazards and more, with the best value in
+  each row highlighted). **Save analysis** saves the compared blocks to Saved
+  sites and **Add location** goes back to the map to pick another block. To
+  compare, pick a candidate site, browse the map again, and tap Compare this
+  site on one or two more. Top 3 picks fills it in one tap.
+- **Message.** Inquiries you sent to space owners (sent or unsent, with unsend,
+  send again and delete) and a Space info view with the details of each space.
+- **Saved.** Saved listings and saved sites. Saved sites (with your ratings) are
+  kept on the device; saved listings and inquiries last for the current session.
+- **Profile.** Update your account, notifications, sign out or delete.
+
+## How the heatmap scores a block
 
 - Stores that sell similar products count as stronger competition (for example,
-  other milk tea shops for a milk tea shop). Dark diamonds on the map are direct
+  other milk tea shops for a café). Dark diamonds on the map are direct
   competitors. The bundled store data lists food stores only, so non-food
   businesses count those stores lightly (15% by default) as general crowding.
   Add other store types to the data and list them in a type's `competitors` to
   make competition specific for that business.
 - Commercial-space types that suit the business are weighted higher.
-- **Foot traffic comes from more than schools.** Markets, factories, housing
-  clusters, health facilities, churches, transport terminals, offices, malls,
-  parks, government offices and construction sites also bring customers. How
-  much each counts depends on the business (for example construction sites
-  count fully for a hardware store and housing clusters for a sari-sari store).
-  Schools count by the product's student demand, so a student-heavy product
-  leans on schools and others lean on other places. The Model page lists the
-  sources for the chosen business and lets you switch kinds on or off.
+- **Customer infrastructure comes from more than schools.** Markets, factories,
+  housing clusters, health facilities, churches, transport terminals, offices,
+  malls, parks, government offices and construction sites also bring customers.
+  How much each counts depends on the business (for example construction sites
+  count fully for hardware and housing clusters for a sari-sari store). Schools
+  count by the product's student demand. You can switch kinds on or off under
+  Scoring and safety.
 - **Hazard screening.** Dumpsites, sewage plants or creeks, chemical or
   industrial plants and flood-prone areas are checked against each block's
   centre. Each business has two distances per hazard: a block closer than the
-  first is ruled out (hatched on the map, no score, never picked as the best site), and
-  one closer than the second gets a caution and 85% of its score. The sheet for
-  a block lists the hazards and their distances. The Hazards chip on the map and
-  the switch on the Model page turn screening on and off. After screening the
-  best remaining block is still scored 100.
-- **Compare.** The block sheet has a Compare button. Up to three blocks go to
-  the Compare tab, which shows them side by side (overall score, verdict, the
-  three factors, hazards, traffic sources, rivals, open lots and what is
-  nearby), highlights the best value in each row and explains the differences
-  in plain sentences. Top 3 picks and Saved sites fill the tab in one tap. The
-  counting and wording live in `lib/site_compare.dart`.
-- With a preferred barangay, its best block is the top pick, and blocks
-  outside it stay dimmer and fade with distance. A barangay too small to
-  contain a block falls back to its nearest blocks.
-- **There is no Ranking tab.** The map's best-site button (the target icon under the zoom buttons) jumps to the
-  highest-scoring block that is not ruled out, and Compare's Top 3 picks fills
-  the comparison with the three best blocks.
-- **Saved** has three tabs: Sites (with your ratings), Listings (saved from a
-  block's Commercial space sheet) and Inquiries (sent or unsent, which you can
-  unsend, send again or delete). Saved sites are kept on the device; saved
-  listings and inquiries last for the current session, as in the mockup.
-- **How to use** is a short guide at the bottom of the Model page.
+  first is ruled out (hatched on the map, no score, never picked as the best
+  site), and one closer than the second gets a caution and 85% of its score.
+  The block sheet lists the hazards and their distances. The Hazards chip on the
+  map and the switch under Scoring and safety turn screening on and off. After
+  screening the best remaining block is still scored 100.
+- With a preferred barangay, its best block is the top pick, and blocks outside
+  it stay dimmer and fade with distance. A barangay too small to contain a block
+  falls back to its nearest blocks.
+- There is no Ranking tab. The map's best-site button (the target icon under the
+  zoom buttons) jumps to the highest-scoring block that is not ruled out.
 
 The competitor, space-fit, student-demand, foot-traffic weights and hazard
 distances are prototype assumptions, not measured data or verified rules. The
@@ -84,6 +105,10 @@ office and flood maps (the DOH rule the mockup cites is 25 m from dumpsites,
 cesspools, lagoons, chemical or manufacturing plants and sewage plants for
 groceries and sari-sari stores). The weights and distances are in
 `lib/site_context.dart`.
+
+Each available space has an owner, a contact and an optional `photoUrl`
+(the app draws a storefront picture when there is none). The website's listing
+records may carry `contact` (or `phone`/`email`) and `photoUrl`.
 
 The map boundaries and sample school, business, lot, foot-traffic source
 (`trafficSources`) and hazard (`hazards`) records are bundled in

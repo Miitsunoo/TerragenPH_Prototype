@@ -177,18 +177,18 @@ List<CompareRow> compareRows({
       scores: screening ? each((i) => -cells[i].safety.level.index) : null,
     ),
     CompareRow(
-      label: 'Traffic sources',
+      label: 'Nearby infra',
       values: [for (final s in stats) '${s.sources}'],
       scores: each((i) => stats[i].sources),
     ),
     CompareRow(
-      label: 'Rivals nearby',
+      label: 'Competitors',
       values: [for (final s in stats) '${s.rivals}'],
       scores: each((i) => stats[i].rivals),
       higherIsBetter: false,
     ),
     CompareRow(
-      label: 'Open lots near',
+      label: 'Available space',
       values: [for (final s in stats) '${s.lots}'],
       scores: each((i) => stats[i].lots),
     ),
@@ -219,7 +219,7 @@ List<String> compareSummary(List<SiteCell> cells, {required bool screening}) {
   final ok = cells.where((c) => !c.isUnsuitable).toList();
   if (ok.isEmpty) {
     return const [
-      'Every site here is too close to a hazard for this business. Try other blocks, or check the safety rules on the Model page.',
+      'Every site here is too close to a hazard for this business. Try other blocks, or check the safety distances under Scoring and safety (the sliders button on the map).',
     ];
   }
   final best = ok.reduce((a, b) => b.score > a.score ? b : a);
@@ -234,7 +234,7 @@ List<String> compareSummary(List<SiteCell> cells, {required bool screening}) {
       'lighter competition',
       (c) => 100 - c.factors[1].round(),
     ),
-    _Gap('fewer open lots', 'lot availability', (c) => c.factors[2].round()),
+    _Gap('less available space', 'available space', (c) => c.factors[2].round()),
   ];
   for (final c in cells) {
     if (identical(c, best)) continue;

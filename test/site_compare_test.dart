@@ -7,7 +7,7 @@ import 'package:terragen_ph/site_scoring.dart';
 const _weights = [40.0, 30.0, 30.0];
 
 Future<(CityData, ScoringResult, BusinessProfile)> _setup([
-  String type = 'Carinderia',
+  String type = 'Eatery',
   bool screening = true,
 ]) async {
   final city = await CityData.loadBundled();
@@ -86,9 +86,9 @@ void main() {
       'Low competition',
       'Lot availability',
       'Hazards',
-      'Traffic sources',
-      'Rivals nearby',
-      'Open lots near',
+      'Nearby infra',
+      'Competitors',
+      'Available space',
       'Nearby',
     ]);
     for (final row in rows) {
@@ -143,7 +143,7 @@ void main() {
   });
 
   test('Summary names the best block and explains the gap', () async {
-    final (_, result, _) = await _setup('Milk tea shop', false);
+    final (_, result, _) = await _setup('Cafe', false);
     final ranked = result.rank();
     final cells = [ranked[0], ranked[ranked.length ~/ 2], ranked.last];
     final summary = compareSummary(cells, screening: false);

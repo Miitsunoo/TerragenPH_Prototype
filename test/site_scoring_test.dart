@@ -49,8 +49,8 @@ void main() {
       useEntropy: true,
       customWeights: [40, 30, 30],
       profile: BusinessProfile(
-        type: businessTypeById('Milk tea shop'),
-        product: 'Classic milk tea',
+        type: businessTypeById('Cafe'),
+        product: 'Milk tea',
       ),
     );
 
@@ -71,8 +71,8 @@ void main() {
     );
     expect(
       BusinessProfile(
-        type: businessTypeById('Milk tea shop'),
-        product: 'Classic milk tea',
+        type: businessTypeById('Cafe'),
+        product: 'Milk tea',
       ).schoolSourceWeight,
       greaterThan(hardware.schoolSourceWeight),
     );
@@ -141,7 +141,7 @@ void main() {
           useEntropy: true,
           customWeights: [40, 30, 30],
           profile: BusinessProfile(
-            type: businessTypeById('Carinderia'),
+            type: businessTypeById('Eatery'),
             product: 'Silog breakfast',
             barangay: name,
           ),
@@ -156,11 +156,11 @@ void main() {
 
   test('Business profile rules', () {
     final milkTea = BusinessProfile(
-      type: businessTypeById('Milk tea shop'),
-      product: 'classic',
+      type: businessTypeById('Cafe'),
+      product: 'milk',
     );
     expect(milkTea.hasLocation, isFalse);
-    expect(milkTea.matchedProduct?.name, 'Classic milk tea');
+    expect(milkTea.matchedProduct?.name, 'Milk tea');
     expect(milkTea.studentDemandLabel, 'High');
     expect(milkTea.competitorWeight('Milk tea shop'), 1.0);
     expect(milkTea.competitorWeight('Bakery'), lessThan(0.5));
@@ -280,7 +280,31 @@ void main() {
   );
 
   test('Catalog covers many kinds of business with consistent rules', () {
-    expect(businessTypes.length, greaterThan(50));
+    // The 14 business types from the research walkthrough, plus "Other".
+    expect(businessTypes, hasLength(15));
+    expect(
+      businessTypes.take(14).map((type) => type.id).toList(),
+      [
+        'Eatery',
+        'Cafe',
+        'Sari-sari store',
+        'Mini grocery',
+        'Bakery',
+        'Pharmacy',
+        'Water refilling',
+        'Hardware',
+        'Auto parts',
+        'Office supplies',
+        'Laundry',
+        'Salon',
+        'Electronics',
+        'Pet supplies',
+      ],
+    );
+    expect(
+      businessTypes.take(14).every((type) => type.products.length >= 3),
+      isTrue,
+    );
     expect(businessTypes.last.id, otherBusinessId);
     expect(
       businessTypes.map((type) => type.id).toSet(),
@@ -290,13 +314,6 @@ void main() {
       businessTypes.map((type) => type.label).toSet(),
       hasLength(businessTypes.length),
     );
-    for (final category in BusinessCategory.values) {
-      expect(
-        businessTypes.any((type) => type.category == category),
-        isTrue,
-        reason: '${category.label} has no business types',
-      );
-    }
     for (final type in businessTypes) {
       expect(
         type.preferredLots.difference(knownLotTypes),
@@ -354,11 +371,16 @@ void main() {
     );
     expect(
       searchBusinessTypes('Health').map((type) => type.id),
-      containsAll(['Pharmacy', 'Clinic', 'Gym']),
+      contains('Pharmacy'),
+    );
+    // Items are searchable too.
+    expect(
+      searchBusinessTypes('gallon').map((type) => type.id),
+      contains('Water refilling'),
     );
     expect(
-      searchBusinessTypes('bedspace').map((type) => type.id),
-      contains('Dormitory'),
+      searchBusinessTypes('tarpaulin').map((type) => type.id),
+      contains('Office supplies'),
     );
     expect(searchBusinessTypes('zzzz-nothing'), isEmpty);
   });

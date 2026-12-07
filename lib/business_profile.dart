@@ -26,25 +26,34 @@ const double _otherCompetitorWeight = 0.6;
 const double _lessSuitedLotWeight = 0.6;
 
 class BusinessProfile {
-  const BusinessProfile({
+  /// [products] are the items to be sold. For a single item, [product] works
+  /// too. Blank entries and repeats (ignoring case) are dropped.
+  BusinessProfile({
     required this.type,
-    required this.product,
+    String product = '',
+    List<String>? products,
     this.barangay,
-  });
+  }) : products = List.unmodifiable(
+         _cleanItems(products ?? (product.trim().isEmpty ? const [] : [product])),
+       );
 
   final BusinessType type;
 
-  /// Free text or one of [BusinessType.products].
-  final String product;
+  /// The items to be sold: each is free text or one of
+  /// [BusinessType.products].
+  final List<String> products;
+
+  /// The items as one line, for code that wants a single value.
+  String get product => products.join(', ');
 
   /// Preferred barangay. Null or empty means "anywhere in Valenzuela".
   final String? barangay;
 
   bool get hasLocation => barangay != null && barangay!.isNotEmpty;
 
-  /// The matching product option, if the typed text matches a known product.
-  ProductOption? get matchedProduct {
-    final text = product.trim().toLowerCase();
+  /// The product option that [item] matches, if any.
+  ProductOption? _optionFor(String item) {
+    final text = item.trim().toLowerCase();
     if (text.isEmpty) return null;
     for (final option in type.products) {
       final name = option.name.toLowerCase();
@@ -55,8 +64,38 @@ class BusinessProfile {
     return null;
   }
 
-  double get studentDemand =>
-      matchedProduct?.studentDemand ?? type.defaultStudentDemand;
+  /// The known product options among the items, in item order.
+  List<ProductOption> get matchedProducts => [
+    for (final item in products)
+      if (_optionFor(item) case final option?) option,
+  ];
+
+  /// The first item that matches a known product option, if any.
+  ProductOption? get matchedProduct {
+    final matched = matchedProducts;
+    return matched.isEmpty ? null : matched.first;
+  }
+
+  /// True when every item recommended for the business type is being sold.
+  bool get sellsAllRecommended {
+    if (type.products.isEmpty) return false;
+    final chosen = {for (final item in products) item.toLowerCase()};
+    return type.products.every(
+      (option) => chosen.contains(option.name.toLowerCase()),
+    );
+  }
+
+  /// Average student demand of the items (items that are not in the catalog
+  /// use the type's default). With no items, the type's default.
+  double get studentDemand {
+    if (products.isEmpty) return type.defaultStudentDemand;
+    final total = products.fold<double>(
+      0,
+      (sum, item) =>
+          sum + (_optionFor(item)?.studentDemand ?? type.defaultStudentDemand),
+    );
+    return total / products.length;
+  }
 
   /// How much a school brings customers to this business, 0..1. This is the
   /// product's student demand, so a student-heavy product leans on schools
@@ -147,18 +186,42 @@ class BusinessProfile {
   ].join(', ');
 
   String get summary {
-    final base = product.trim().isEmpty
-        ? type.label
-        : '${product.trim()} · ${type.label}';
-    return hasLocation ? '$base · near $barangay' : base;
+    return hasLocation ? '$offerLabel · near $barangay' : offerLabel;
   }
 
-  BusinessProfile copyWith({String? product, String? barangay}) =>
-      BusinessProfile(
-        type: type,
-        product: product ?? this.product,
-        barangay: barangay ?? this.barangay,
-      );
+  /// What is sold, as short text: "Milk tea", "Milk tea, Iced coffee",
+  /// "Milk tea, Iced coffee +2 more" or "All items".
+  String get itemsLabel {
+    if (products.isEmpty) return '';
+    if (sellsAllRecommended && products.length == type.products.length) {
+      return 'All items';
+    }
+    if (products.length <= 2) return products.join(', ');
+    return '${products.take(2).join(', ')} +${products.length - 2} more';
+  }
+
+  /// Items and business type together: "Milk tea · Café / Beverage Kiosk".
+  String get offerLabel =>
+      products.isEmpty ? type.label : '$itemsLabel · ${type.label}';
+
+  BusinessProfile copyWith({
+    String? product,
+    List<String>? products,
+    String? barangay,
+  }) => BusinessProfile(
+    type: type,
+    products: products ?? (product != null ? [product] : this.products),
+    barangay: barangay ?? this.barangay,
+  );
+}
+
+List<String> _cleanItems(Iterable<String> items) {
+  final seen = <String>{};
+  return [
+    for (final item in items)
+      if (item.trim().isNotEmpty && seen.add(item.trim().toLowerCase()))
+        item.trim(),
+  ];
 }
 
 String _capitalize(String text) =>

@@ -107,6 +107,16 @@ class CityData {
     );
   }
 
+  /// The first non-empty text among [keys], or '' when the website record has
+  /// none of them. These fields are optional, so a missing one is not an error.
+  static String _firstText(Map<String, dynamic> item, List<String> keys) {
+    for (final key in keys) {
+      final value = item[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return '';
+  }
+
   static List<Map<String, dynamic>> _optionalList(Object? value) =>
       value is List<dynamic> ? value.cast<Map<String, dynamic>>() : const [];
 
@@ -230,6 +240,8 @@ class CityData {
         ).round(),
         owner: _asString(item['businessName'], 'listings[].businessName'),
         feature: features,
+        contact: _firstText(item, ['contact', 'contactNumber', 'phone', 'email']),
+        photoUrl: _firstText(item, ['photoUrl', 'imageUrl', 'photo']),
       );
     }).toList();
 
@@ -711,6 +723,8 @@ class CommercialLot extends CityPoint {
     required this.rentPerMonth,
     required this.owner,
     required this.feature,
+    this.contact = '',
+    this.photoUrl,
   });
 
   final String type;
@@ -718,6 +732,13 @@ class CommercialLot extends CityPoint {
   final int rentPerMonth;
   final String owner;
   final String feature;
+
+  /// How to reach the owner (phone or email). Empty when the listing has no
+  /// contact, in which case the app offers an inquiry message instead.
+  final String contact;
+
+  /// Optional picture of the space. The app draws a placeholder without one.
+  final String? photoUrl;
 
   factory CommercialLot.fromJson(
     Map<String, dynamic> json,
@@ -739,6 +760,8 @@ class CommercialLot extends CityPoint {
       rentPerMonth: (json['rentPerMonth'] as num).toInt(),
       owner: json['owner'] as String,
       feature: json['feature'] as String,
+      contact: json['contact'] as String? ?? '',
+      photoUrl: json['photoUrl'] as String?,
     );
   }
 }

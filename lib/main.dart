@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'area_info.dart';
 import 'business_profile.dart';
+import 'inquiry_service.dart';
 import 'site_compare.dart';
 import 'site_data.dart';
 import 'site_scoring.dart';
@@ -1239,6 +1240,15 @@ class _AppHomePageState extends State<_AppHomePage> {
   Set<TrafficKind>? _sources;
   final Map<String, int> _savedSites = {};
   final Map<int, bool> _inquiries = {};
+
+  /// Firestore document ID of each sent inquiry, by listing index.
+  final Map<int, String> _inquiryDocs = {};
+  final Set<int> _inquiryBusy = {};
+
+  /// Chat messages sent from this device that the website has not delivered
+  /// yet, by inquiry document ID. They show as "Sending…" until the thread
+  /// published by the website contains them.
+  final Map<String, List<ChatMessage>> _pendingChat = {};
   int _openExplanation = 0;
   bool _notificationsEnabled = true;
 
@@ -1257,6 +1267,7 @@ class _AppHomePageState extends State<_AppHomePage> {
     _result = _score(_profile);
     _selectedId = _result.best.id;
     _restoreSavedSites();
+    _restoreInquiries();
   }
 
   ScoringResult _score(BusinessProfile profile) =>
@@ -1305,6 +1316,45 @@ class _AppHomePageState extends State<_AppHomePage> {
         _showMessage(context, 'Saved sites could not be loaded: $error');
       }
     }
+  }
+
+  /// Sent inquiries survive restarts so the chat keeps working. The map is
+  /// website listing ID to inquiry document ID.
+  Future<void> _restoreInquiries() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final saved = preferences.getString('inquiryDocs');
+      if (saved == null) return;
+      final decoded = jsonDecode(saved) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        for (final entry in decoded.entries) {
+          final index = widget.city.lots.indexWhere(
+            (lot) => lot.id == entry.key,
+          );
+          if (index < 0) continue;
+          _inquiries[index] = true;
+          _inquiryDocs[index] = '${entry.value}';
+        }
+      });
+    } catch (_) {
+      // A damaged cache only means old inquiries are not shown again.
+    }
+  }
+
+  Future<void> _persistInquiries() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final lots = widget.city.lots;
+      await preferences.setString(
+        'inquiryDocs',
+        jsonEncode({
+          for (final entry in _inquiryDocs.entries)
+            if (entry.key >= 0 && entry.key < lots.length)
+              lots[entry.key].id: entry.value,
+        }),
+      );
+    } catch (_) {}
   }
 
   Future<void> _persistSavedSites() async {
@@ -1533,15 +1583,94 @@ class _AppHomePageState extends State<_AppHomePage> {
     });
   }
 
-  void _setInquiry(int index, bool sent) {
-    setState(() => _inquiries[index] = sent);
-    _showMessage(
-      context,
-      sent ? 'Inquiry recorded in this prototype.' : 'Inquiry unsent.',
-    );
+  /// Sends (or withdraws) an inquiry. It goes to the website through Firestore
+  /// and shows up in the space owner's portal.
+  Future<void> _setInquiry(int index, bool sent) async {
+    if (_inquiryBusy.contains(index)) return;
+    final lots = widget.city.lots;
+    if (index < 0 || index >= lots.length) return;
+    final lot = lots[index];
+    final lotId = int.tryParse(lot.id);
+    if (lotId == null) {
+      _showMessage(context, 'This listing cannot receive inquiries yet.');
+      return;
+    }
+    _inquiryBusy.add(index);
+    try {
+      if (sent) {
+        final resident = widget.resident;
+        final message =
+            "Hi, I'm interested in your ${lot.type.toLowerCase()} in "
+            '${lot.barangay}. I plan to open a '
+            '${_profile.offerLabel.toLowerCase()}. Is it still available?';
+        final docId = await InquiryService.send(
+          lotId: lotId,
+          name: resident.name,
+          email: resident.email,
+          phone: resident.phone,
+          message: message,
+        );
+        _inquiryDocs[index] = docId;
+        // The first message uses the inquiry's own ID in the website thread.
+        _pendingChat[docId] = [
+          ChatMessage(
+            id: docId,
+            fromOwner: false,
+            body: message,
+            sentAt: DateTime.now(),
+          ),
+        ];
+        unawaited(_persistInquiries());
+      } else {
+        final docId = _inquiryDocs[index];
+        if (docId != null) await InquiryService.withdraw(docId);
+        _inquiryDocs.remove(index);
+        if (docId != null) _pendingChat.remove(docId);
+        unawaited(_persistInquiries());
+      }
+      if (!mounted) return;
+      setState(() => _inquiries[index] = sent);
+      _showMessage(
+        context,
+        sent ? 'Inquiry sent to ${lot.owner}.' : 'Inquiry unsent.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage(
+        context,
+        sent
+            ? 'Could not send the inquiry. Check your connection and try again.'
+            : 'This inquiry was already delivered to the owner, so it '
+                  'cannot be unsent.',
+      );
+    } finally {
+      _inquiryBusy.remove(index);
+    }
   }
 
-  void _deleteInquiry(int index) => setState(() => _inquiries.remove(index));
+  void _deleteInquiry(int index) => setState(() {
+    _inquiries.remove(index);
+    final docId = _inquiryDocs.remove(index);
+    if (docId != null) _pendingChat.remove(docId);
+    unawaited(_persistInquiries());
+  });
+
+  void _openChat(int index) {
+    final docId = _inquiryDocs[index];
+    if (docId == null) {
+      _showMessage(context, 'Send the inquiry first to start a chat.');
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _InquiryChatPage(
+          lot: widget.city.lots[index],
+          docId: docId,
+          pending: _pendingChat.putIfAbsent(docId, () => []),
+        ),
+      ),
+    );
+  }
 
   void _showLots(SiteCell cell) {
     showModalBottomSheet<void>(
@@ -1556,8 +1685,8 @@ class _AppHomePageState extends State<_AppHomePage> {
           cell: cell,
           inquiries: _inquiries,
           savedListings: _savedListings,
-          onSetInquiry: (index, sent) {
-            _setInquiry(index, sent);
+          onSetInquiry: (index, sent) async {
+            await _setInquiry(index, sent);
             setSheet(() {});
           },
           onSaveListing: (index) {
@@ -1635,6 +1764,7 @@ class _AppHomePageState extends State<_AppHomePage> {
         onToggleListing: _toggleListing,
         onSetInquiry: _setInquiry,
         onDeleteInquiry: _deleteInquiry,
+        onOpenChat: _openChat,
         onShowOnMap: _showListingOnMap,
       ),
       _SavedPage(
@@ -1665,6 +1795,7 @@ class _AppHomePageState extends State<_AppHomePage> {
             _savedSites.clear();
             _savedListings.clear();
             _inquiries.clear();
+            _inquiryDocs.clear();
             _compareIds.clear();
           });
           unawaited(_persistSavedSites());
@@ -2557,27 +2688,6 @@ class _CityMapPainter extends CustomPainter {
           ..strokeWidth = 1.2,
       );
       canvas.drawCircle(head, 2.6, Paint()..color = Colors.white);
-      final label = TextPainter(
-        text: TextSpan(
-          text: '₱${_formatAmount(pinned.rentPerMonth)}/mo',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 6,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      final box = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(c.dx, c.dy - 28),
-          width: label.width + 9,
-          height: label.height + 5,
-        ),
-        const Radius.circular(4),
-      );
-      canvas.drawRRect(box, Paint()..color = forest);
-      label.paint(canvas, Offset(box.left + 4.5, box.top + 2.5));
     }
 
     for (final barangay in city.barangays) {
@@ -4107,10 +4217,12 @@ class _MessagePage extends StatefulWidget {
     required this.onToggleListing,
     required this.onSetInquiry,
     required this.onDeleteInquiry,
+    required this.onOpenChat,
     required this.onShowOnMap,
   });
 
   final ValueChanged<int> onShowOnMap;
+  final ValueChanged<int> onOpenChat;
   final CityData city;
 
   /// Listing index to whether the inquiry is sent (false means unsent).
@@ -4195,11 +4307,23 @@ class _MessagePageState extends State<_MessagePage> {
             const SizedBox(height: 8),
             Text(
               sent
-                  ? 'Sent to ${lot.owner}. They will reply by email.'
+                  ? 'Sent to ${lot.owner}. Their replies appear in the chat.'
                   : 'You unsent this inquiry.',
               style: const TextStyle(color: mute, fontSize: 12),
             ),
             const SizedBox(height: 10),
+            if (sent) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => widget.onOpenChat(index),
+                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                  label: const Text('Open chat'),
+                  style: FilledButton.styleFrom(backgroundColor: forest),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
                 Expanded(
@@ -4868,18 +4992,6 @@ class _ListingDetailsPageState extends State<_ListingDetailsPage> {
                         'Tap an address, email, number or social media to copy it.',
                         style: TextStyle(color: mute, fontSize: 11.5),
                       ),
-                      if (lot.isSample) ...[
-                        const SizedBox(height: 14),
-                        const Text(
-                          'Sample listing: the address, owner details and pictures are placeholders for the prototype.',
-                          style: TextStyle(
-                            color: mute,
-                            fontSize: 11.5,
-                            fontStyle: FontStyle.italic,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
@@ -6258,19 +6370,6 @@ class _AreaRatingsCard extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 1; i <= 5; i++)
-                        Icon(
-                          area.overall >= i - 0.25
-                              ? Icons.star_rounded
-                              : Icons.star_outline_rounded,
-                          size: 15,
-                          color: const Color(0xFFF59E0B),
-                        ),
-                    ],
-                  ),
                 ],
               ),
               const SizedBox(width: 16),
@@ -6314,11 +6413,6 @@ class _AreaRatingsCard extends StatelessWidget {
               ],
             ),
           ),
-        const Text(
-          'Scores are out of 5 and come from the distance and number of '
-          'nearby places in the prototype data, not from resident reviews.',
-          style: TextStyle(color: mute, fontSize: 11.5, height: 1.4),
-        ),
       ],
     );
   }
@@ -6439,6 +6533,248 @@ class _NearbyList extends StatelessWidget {
             child: Text(expanded ? 'View less' : 'View more'),
           ),
       ],
+    );
+  }
+}
+
+/// Chat with a space owner about one inquiry. Messages go to the website
+/// through Firestore and the owner's replies come back the same way.
+class _InquiryChatPage extends StatefulWidget {
+  const _InquiryChatPage({
+    required this.lot,
+    required this.docId,
+    required this.pending,
+  });
+
+  final CommercialLot lot;
+  final String docId;
+
+  /// Messages sent from this device and not yet confirmed by the website.
+  final List<ChatMessage> pending;
+
+  @override
+  State<_InquiryChatPage> createState() => _InquiryChatPageState();
+}
+
+class _InquiryChatPageState extends State<_InquiryChatPage> {
+  final _controller = TextEditingController();
+  final _scroll = ScrollController();
+  late final Stream<InquiryThread?> _stream = InquiryService.watchThread(
+    widget.docId,
+  );
+  bool _sending = false;
+  int _shown = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      final id = await InquiryService.sendMessage(
+        inquiryDocId: widget.docId,
+        body: text,
+      );
+      widget.pending.add(
+        ChatMessage(
+          id: id,
+          fromOwner: false,
+          body: text,
+          sentAt: DateTime.now(),
+        ),
+      );
+      _controller.clear();
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          context,
+          'Message not sent. Check your connection and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  String _time(DateTime? value) {
+    if (value == null) return '';
+    final h = value.hour % 12 == 0 ? 12 : value.hour % 12;
+    final m = value.minute.toString().padLeft(2, '0');
+    return '$h:$m ${value.hour < 12 ? 'AM' : 'PM'}';
+  }
+
+  Widget _bubble(ChatMessage message, {required bool sending}) {
+    final mine = !message.fromOwner;
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+        ),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+        decoration: BoxDecoration(
+          color: mine ? forest : Colors.white,
+          border: mine ? null : Border.all(color: line),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              message.body,
+              style: TextStyle(
+                color: mine ? Colors.white : Colors.black87,
+                fontSize: 14,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              sending ? 'Sending…' : _time(message.sentAt),
+              style: TextStyle(
+                fontSize: 10.5,
+                color: mine ? Colors.white70 : mute,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lot = widget.lot;
+    return Scaffold(
+      backgroundColor: paper,
+      appBar: AppBar(
+        backgroundColor: paper,
+        foregroundColor: forest,
+        elevation: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              lot.owner,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            Text(
+              '${lot.type} · ${lot.barangay}',
+              style: const TextStyle(fontSize: 12, color: mute),
+            ),
+          ],
+        ),
+      ),
+      body: StreamBuilder<InquiryThread?>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          final thread = snapshot.data;
+          final delivered = <ChatMessage>[...?thread?.messages];
+          final ids = {for (final m in delivered) m.id};
+          final waiting = [
+            for (final m in widget.pending)
+              if (!ids.contains(m.id)) m,
+          ];
+          final total = delivered.length + waiting.length;
+          if (total != _shown) {
+            _shown = total;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (_scroll.hasClients) {
+                _scroll.animateTo(
+                  _scroll.position.maxScrollExtent,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                );
+              }
+            });
+          }
+          final closed = thread?.closed ?? false;
+          return Column(
+            children: [
+              if (thread == null)
+                Container(
+                  width: double.infinity,
+                  color: const Color(0xFFFFF4D6),
+                  padding: const EdgeInsets.all(10),
+                  child: const Text(
+                    'Your inquiry is on its way to the owner. Messages are '
+                    'delivered when the owner opens the TerraGenPH portal.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              Expanded(
+                child: ListView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(14),
+                  children: [
+                    for (final m in delivered) _bubble(m, sending: false),
+                    for (final m in waiting) _bubble(m, sending: true),
+                  ],
+                ),
+              ),
+              if (closed)
+                Container(
+                  width: double.infinity,
+                  color: Colors.white,
+                  padding: const EdgeInsets.all(14),
+                  child: const Text(
+                    'The owner closed this conversation.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: mute),
+                  ),
+                )
+              else
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _controller,
+                            minLines: 1,
+                            maxLines: 4,
+                            maxLength: 1000,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: InputDecoration(
+                              hintText: 'Message ${lot.owner}',
+                              counterText: '',
+                              filled: true,
+                              fillColor: Colors.white,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(22),
+                                borderSide: const BorderSide(color: line),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filled(
+                          onPressed: _sending ? null : _send,
+                          icon: const Icon(Icons.send, size: 20),
+                          style: IconButton.styleFrom(backgroundColor: forest),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

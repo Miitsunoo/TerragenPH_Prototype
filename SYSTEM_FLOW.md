@@ -87,7 +87,20 @@ flowchart LR
 - Firestore client rules allow reading that public snapshot but prohibit client
   writes. Only the website's server-side sync service updates it.
 - The mobile app's demo authentication is not website authentication.
-- Mobile inquiry actions are prototype state, not messages sent to website
-  owners. Website owner inquiries are handled separately by the PHP portal.
+- Mobile inquiries are real: the app creates a document in the Firestore
+  `inquiries` collection (create-only rules). The website pulls pending
+  documents with its service account, stores them in MySQL (name, email and
+  phone encrypted) and flags them `imported`. They appear in the owner's
+  inquiry list the next time the portal loads (at most every 30 seconds), or
+  on demand through `POST /api/mobile/inquiries/pull` (admin). An inquiry can
+  be unsent only until it has been imported.
+- Chat: after an inquiry is sent, the user and the space owner exchange
+  messages. App messages go to the Firestore `inquiryMessages` collection
+  (create-only) and are imported into MySQL by the same pull. The website
+  publishes each conversation to `threads/{inquiry document ID}` (read-only
+  for clients, `get` only) whenever it changes, and the app listens to that
+  document. The portal refreshes itself every 20 seconds, so messages are
+  near-real-time but not instant: the app's messages reach the owner only
+  when a portal session is open (or an admin runs the pull).
 - Saved mobile sites use device storage. Saved commercial listings and inquiry
   state are kept in the current app session.

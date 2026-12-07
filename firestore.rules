@@ -7,6 +7,55 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    // Inquiries sent from the mobile app to space owners. Clients can only
+    // create a well-formed pending inquiry, or withdraw one that the website
+    // has not imported yet. They cannot read, list or delete inquiries; only
+    // the website's service account does that.
+    match /inquiries/{inquiryId} {
+      allow read, delete: if false;
+      allow create: if request.resource.data.keys().hasOnly(
+            ['lotId', 'name', 'email', 'phone', 'message', 'imported', 'withdrawn', 'createdAt'])
+        && request.resource.data.keys().hasAll(
+            ['lotId', 'name', 'email', 'message', 'imported', 'withdrawn', 'createdAt'])
+        && request.resource.data.lotId is int
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 3 && request.resource.data.email.size() <= 190
+        && (!('phone' in request.resource.data)
+            || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40))
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 1000
+        && request.resource.data.imported == false
+        && request.resource.data.withdrawn == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if resource.data.imported == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['withdrawn'])
+        && request.resource.data.withdrawn is bool;
+    }
+
+    // Conversation for one inquiry, published by the website. Clients can read a
+    // thread only by its (unguessable) ID; they cannot list or write threads.
+    match /threads/{inquiryId} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Follow-up chat messages from the app to the space owner. Create-only.
+    match /inquiryMessages/{messageId} {
+      allow read, update, delete: if false;
+      allow create: if request.resource.data.keys().hasOnly(
+            ['inquiryId', 'body', 'imported', 'createdAt'])
+        && request.resource.data.inquiryId is string
+        && request.resource.data.inquiryId.size() > 0
+        && request.resource.data.inquiryId.size() <= 64
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 1000
+        && request.resource.data.imported == false
+        && request.resource.data.createdAt == request.time;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

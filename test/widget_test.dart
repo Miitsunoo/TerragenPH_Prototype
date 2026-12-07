@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:terragen_ph/main.dart';
 import 'package:terragen_ph/site_data.dart';
 
+CityData? _bundledCityData;
+
 Future<void> _pumpUntilSignIn(WidgetTester tester) async {
   for (
     var attempt = 0;
@@ -16,10 +18,16 @@ Future<void> _pumpUntilSignIn(WidgetTester tester) async {
   expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
 }
 
-Future<void> _signIn(WidgetTester tester) async {
+Future<void> _pumpApp(WidgetTester tester) async {
+  final city = _bundledCityData ??= await CityData.loadBundled();
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(
-    const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
+    TerraGenPHApp(key: UniqueKey(), cityDataLoader: () async => city),
   );
+}
+
+Future<void> _signIn(WidgetTester tester) async {
+  await _pumpApp(tester);
   await _pumpUntilSignIn(tester);
   await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
   await tester.pump();
@@ -37,9 +45,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
-      const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
-    );
+    await _pumpApp(tester);
     await _pumpUntilSignIn(tester);
 
     expect(find.text('Find the corner\nworth opening on.'), findsOneWidget);
@@ -51,7 +57,7 @@ void main() {
     // Business setup comes first. Location is optional.
     expect(find.text('Set up your search'), findsOneWidget);
     expect(find.text('Business type'), findsOneWidget);
-    expect(find.text('Product or service'), findsOneWidget);
+    expect(find.text('Items to be sold'), findsOneWidget);
     expect(find.text('Preferred location'), findsOneWidget);
     expect(find.text('Optional'), findsOneWidget);
 
@@ -226,9 +232,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(
-      const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
-    );
+    await _pumpApp(tester);
     await _pumpUntilSignIn(tester);
 
     await tester.tap(find.text('Forgot password?'));

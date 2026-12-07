@@ -14,9 +14,6 @@ Log in, create an account, or use **Forgot password?** (prototype: there is no
 backend yet, so no email is sent. You confirm the account email and choose a new
 password).
 
-See [SYSTEM_FLOW.md](SYSTEM_FLOW.md) for the website, Firebase, and mobile-app
-data flow.
-
 ## Search setup
 
 After signing in, the app asks for:
@@ -35,7 +32,7 @@ After signing in, the app asks for:
    (it becomes **Clear all**). You can also type your own items with the add
    button. Typed items are kept when you use Select all or Clear all. The
    student demand used for schools is the average across your items.
-3. **Preferred location** (optional): a barangay, or "Anywhere in Valenzuela".
+3. **Preferred location**: a barangay, or "Anywhere in Valenzuela".
 
 The heatmap and compare pages are built from those answers. Tap the banner at
 the top of the map to edit them (the heatmap regenerates). The type catalog is
@@ -53,6 +50,13 @@ in `lib/business_catalog.dart` and the scoring rules are in
   and Send inquiry buttons. The sliders button on the map opens **Scoring and
   safety** (the old Model page): factor weights, which places count as customer
   infrastructure, hazard screening and a how-to guide.
+- **Listings (storefronts only, for now).** Each available space is a
+  storefront for lease. Its card has swipeable pictures, the exact address,
+  rent, size and main features. **View details** opens the full page: pictures,
+  exact address, a description, features, lease details (floors, lease term,
+  advance and deposit, availability) and the owner's name, email, contact
+  number and any social media (tap one to copy it). The same details are in the
+  Message tab (Space info) and the Saved tab (Saved listings).
 - **Compare.** Kept simple: a score card for each block (A, B, C; the best one
   is outlined), one bar per factor (foot traffic, low competition, space
   availability; longer is better), any hazard warnings and a short **Decision
@@ -106,9 +110,19 @@ cesspools, lagoons, chemical or manufacturing plants and sewage plants for
 groceries and sari-sari stores). The weights and distances are in
 `lib/site_context.dart`.
 
-Each available space has an owner, a contact and an optional `photoUrl`
-(the app draws a storefront picture when there is none). The website's listing
-records may carry `contact` (or `phone`/`email`) and `photoUrl`.
+The 24 bundled listings are made-up storefronts. Each has `address`, `owner`,
+`email`, `contact`, optional `socials` (platform to handle), `description`,
+`features`, `details` (lease terms) and `photos`. The three sample pictures are
+in `assets/listings/` (add or replace pictures there and list them in each
+listing's `photos`; web links work too, and a drawn storefront shows when a
+picture is missing). Listings are marked `sample` and say so on the details
+page. The website's listing records may carry the same fields (`contact` or
+`phone`, `email`, `address`, `description`, `photoUrl` or `photos`).
+
+For now only storefronts are listed (`storefrontOnly` in `lib/site_data.dart`):
+website listings of other types such as corner lots or stalls are left out, and
+the business types' space-type fit is switched off (`preferredLots` is empty).
+Set `storefrontOnly` to false and fill in `preferredLots` to bring them back.
 
 The map boundaries and sample school, business, lot, foot-traffic source
 (`trafficSources`) and hazard (`hazards`) records are bundled in
@@ -122,10 +136,6 @@ verified city-office listings. The website's Firestore snapshot also carries the
 complete `osm_infrastructure` records and their optional grid mapping metadata.
 The app stores these records separately from its school, business, and lot
 collections and also uses them for the foot-traffic and hazard layers.
-
-The mobile map uses OpenStreetMap tiles beneath its existing scored-cell and
-point-of-interest overlays. It needs an internet connection to load the map;
-the visible OpenStreetMap attribution links to the copyright page.
 
 Run the app with `flutter run`. The demo sign-in is:
 

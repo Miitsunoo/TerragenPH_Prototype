@@ -168,8 +168,21 @@ void main() {
     expect(milkTea.isDirectCompetitor('Bakery'), isFalse);
     // Website records use a generic store type and count fully.
     expect(milkTea.competitorWeight('Food store'), 1.0);
-    expect(milkTea.lotWeight('Stall space'), 1.0);
-    expect(milkTea.lotWeight('Shop-house'), lessThan(1.0));
+    // The prototype lists storefronts only, so every space fits for now.
+    expect(milkTea.lotWeight('Storefront'), 1.0);
+    expect(milkTea.lotWeight('Shop-house'), 1.0);
+
+    // The space-type weighting still works for a type that names its spaces.
+    const picky = BusinessType(
+      id: 'Picky',
+      label: 'Picky',
+      category: BusinessCategory.retail,
+      preferredLots: {'Stall space'},
+      products: [],
+    );
+    final pickyProfile = BusinessProfile(type: picky, product: 'x');
+    expect(pickyProfile.lotWeight('Stall space'), 1.0);
+    expect(pickyProfile.lotWeight('Shop-house'), lessThan(1.0));
 
     final custom = BusinessProfile(
       type: businessTypeById(otherBusinessId),

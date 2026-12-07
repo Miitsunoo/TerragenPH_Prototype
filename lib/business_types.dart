@@ -83,8 +83,10 @@ const Set<String> knownFoodTypes = {
   'Coffee shop',
 };
 
-/// Lot types present in the bundled sample data.
+/// Lot types the app knows about. The bundled sample data has storefronts
+/// only; the others can still come from the website.
 const Set<String> knownLotTypes = {
+  'Storefront',
   'Ground-floor unit',
   'Corner lot',
   'Stall space',

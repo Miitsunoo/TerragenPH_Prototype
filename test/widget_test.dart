@@ -4,8 +4,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:terragen_ph/main.dart';
 import 'package:terragen_ph/site_data.dart';
 
-CityData? _bundledCityData;
-
 Future<void> _pumpUntilSignIn(WidgetTester tester) async {
   for (
     var attempt = 0;
@@ -18,16 +16,10 @@ Future<void> _pumpUntilSignIn(WidgetTester tester) async {
   expect(find.widgetWithText(FilledButton, 'Sign in'), findsOneWidget);
 }
 
-Future<void> _pumpApp(WidgetTester tester) async {
-  final city = _bundledCityData ??= await CityData.loadBundled();
-  await tester.pumpWidget(const SizedBox.shrink());
-  await tester.pumpWidget(
-    TerraGenPHApp(key: UniqueKey(), cityDataLoader: () async => city),
-  );
-}
-
 Future<void> _signIn(WidgetTester tester) async {
-  await _pumpApp(tester);
+  await tester.pumpWidget(
+    const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
+  );
   await _pumpUntilSignIn(tester);
   await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
   await tester.pump();
@@ -45,7 +37,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await _pumpApp(tester);
+    await tester.pumpWidget(
+      const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
+    );
     await _pumpUntilSignIn(tester);
 
     expect(find.text('Find the corner\nworth opening on.'), findsOneWidget);
@@ -54,12 +48,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    // Business setup comes first. Location is optional.
+    // Business setup comes first. Location has no 'Optional' tag.
     expect(find.text('Set up your search'), findsOneWidget);
     expect(find.text('Business type'), findsOneWidget);
-    expect(find.text('Items to be sold'), findsOneWidget);
+    expect(find.text('Product or service'), findsOneWidget);
     expect(find.text('Preferred location'), findsOneWidget);
-    expect(find.text('Optional'), findsOneWidget);
+    expect(find.text('Optional'), findsNothing);
 
     final submit = find.widgetWithText(FilledButton, 'Show my heatmap');
     await tester.tap(submit);
@@ -227,12 +221,54 @@ void main() {
     expect(find.text('All items · Bakery / Bakeshop'), findsOneWidget);
   });
 
+  testWidgets('Storefront listings show photos, address and owner details', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await _signIn(tester);
+    await tester.tap(find.text('Bakery / Bakeshop'));
+    await tester.pump();
+    await tester.tap(find.text('Select all'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Show my heatmap'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Open the available storefronts for the selected block.
+    await tester.tap(find.widgetWithText(FilledButton, 'Available space'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Storefront for lease'), findsWidgets);
+    expect(find.textContaining('Valenzuela City 1440'), findsWidgets);
+    expect(find.text('View details'), findsWidgets);
+
+    // The details page has the address, description and owner section.
+    await tester.tap(find.text('View details').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Listing details'), findsOneWidget);
+    expect(find.text('Exact address'), findsOneWidget);
+    expect(find.text('About this space'), findsOneWidget);
+    expect(find.text('Features'), findsOneWidget);
+    expect(find.text('Lease details'), findsOneWidget);
+
+    // Sending an inquiry from the details page updates the button.
+    await tester.tap(find.text('Send inquiry'));
+    await tester.pump();
+    expect(find.text('Inquiry sent · Unsend'), findsOneWidget);
+  });
+
   testWidgets('Forgot password checks the account email', (tester) async {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await _pumpApp(tester);
+    await tester.pumpWidget(
+      const TerraGenPHApp(cityDataLoader: CityData.loadBundled),
+    );
     await _pumpUntilSignIn(tester);
 
     await tester.tap(find.text('Forgot password?'));

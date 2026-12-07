@@ -1,0 +1,152 @@
+/// What is around a listing: the closest schools, hospitals, markets and other
+/// places with their distance, plus an estimated 1-5 score for each everyday
+/// need. The scores are computed from the prototype's place data, not from
+/// resident reviews, and the screen says so.
+library;
+
+import 'dart:math' as math;
+
+import 'site_context.dart';
+import 'site_data.dart';
+
+/// One place near a listing.
+class NearbyPlace {
+  const NearbyPlace({
+    required this.name,
+    required this.category,
+    required this.meters,
+  });
+
+  final String name;
+  final String category;
+  final int meters;
+
+  /// "52 m" below a kilometre, "1.2 km" above.
+  String get distanceLabel =>
+      meters < 1000 ? '$meters m' : '${(meters / 1000).toStringAsFixed(1)} km';
+}
+
+/// A 1-5 score for one everyday need.
+class AreaRating {
+  const AreaRating(this.label, this.score);
+
+  final String label;
+  final double score;
+}
+
+class AreaInfo {
+  const AreaInfo({
+    required this.barangay,
+    required this.nearby,
+    required this.ratings,
+    required this.placeCount,
+  });
+
+  /// Places shown before "View more".
+  static const collapsedCount = 5;
+
+  /// Places counted for the area scores, in metres.
+  static const radiusMeters = 1500;
+
+  final String barangay;
+
+  /// Closest first.
+  final List<NearbyPlace> nearby;
+  final List<AreaRating> ratings;
+
+  /// Places within [radiusMeters].
+  final int placeCount;
+
+  double get overall {
+    if (ratings.isEmpty) return 0;
+    final sum = ratings.fold<double>(0, (total, item) => total + item.score);
+    return (sum / ratings.length * 10).round() / 10;
+  }
+
+  static const _categoryByKind = <TrafficKind, String>{
+    TrafficKind.health: 'Hospital or clinic',
+    TrafficKind.market: 'Market',
+    TrafficKind.mall: 'Mall or supermarket',
+    TrafficKind.park: 'Park or plaza',
+    TrafficKind.terminal: 'Transport terminal',
+    TrafficKind.govt: 'Government office',
+    TrafficKind.church: 'Church',
+  };
+
+  static int _metersBetween(CityPoint a, CityPoint b) {
+    final dx = a.cellX - b.cellX;
+    final dy = a.cellY - b.cellY;
+    return (math.sqrt(dx * dx + dy * dy) * metersPerCell).round();
+  }
+
+  /// Every place in [city] near [lot], closest first.
+  static List<NearbyPlace> nearbyPlaces(CityData city, CommercialLot lot) {
+    final places = <NearbyPlace>[
+      for (final school in city.schools)
+        NearbyPlace(
+          name: _cleanName(school.name),
+          category: 'School',
+          meters: _metersBetween(lot, school),
+        ),
+      for (final source in city.trafficSources)
+        if (_categoryByKind[source.kind] != null)
+          NearbyPlace(
+            name: _cleanName(source.name),
+            category: _categoryByKind[source.kind]!,
+            meters: _metersBetween(lot, source),
+          ),
+    ]..sort((a, b) => a.meters.compareTo(b.meters));
+    return places;
+  }
+
+  /// The bundled sample names end in " (sample)" or start with "Sample".
+  static String _cleanName(String name) => name
+      .replaceAll(RegExp(r'\s*\(sample\)\s*$', caseSensitive: false), '')
+      .trim();
+
+  /// 1.0 to 5.0 from the closest place of the wanted [categories] and how many
+  /// there are within [radiusMeters].
+  static double _score(List<NearbyPlace> places, Set<String> categories) {
+    final matching = places.where((p) => categories.contains(p.category));
+    if (matching.isEmpty) return 1;
+    final nearest = matching.first.meters; // places are sorted
+    final count = matching.where((p) => p.meters <= radiusMeters).length;
+    final closeness = nearest <= 300
+        ? 2.0
+        : nearest <= 600
+        ? 1.5
+        : nearest <= 1000
+        ? 1.0
+        : nearest <= radiusMeters
+        ? 0.5
+        : 0.0;
+    final variety = math.min(2.0, count * 0.5);
+    return (math.min(5.0, 1 + closeness + variety) * 10).round() / 10;
+  }
+
+  factory AreaInfo.forLot(CityData city, CommercialLot lot) {
+    final nearby = nearbyPlaces(city, lot);
+    final hasParking = lot.features.any(
+      (feature) => feature.toLowerCase().contains('parking'),
+    );
+    final ratings = [
+      AreaRating('Transport', _score(nearby, {'Transport terminal'})),
+      AreaRating('Healthcare', _score(nearby, {'Hospital or clinic'})),
+      AreaRating('Education', _score(nearby, {'School'})),
+      AreaRating('Parking', hasParking ? 4.0 : 2.5),
+      AreaRating('Shopping', _score(nearby, {'Mall or supermarket', 'Market'})),
+      AreaRating('Grocery', _score(nearby, {'Market', 'Mall or supermarket'})),
+      AreaRating(
+        'Leisure',
+        _score(nearby, {'Park or plaza', 'Mall or supermarket'}),
+      ),
+      AreaRating('Parks', _score(nearby, {'Park or plaza'})),
+    ];
+    return AreaInfo(
+      barangay: lot.barangay,
+      nearby: nearby,
+      ratings: ratings,
+      placeCount: nearby.where((p) => p.meters <= radiusMeters).length,
+    );
+  }
+}

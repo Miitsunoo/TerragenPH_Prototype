@@ -3,7 +3,8 @@
 /// These are the 14 types from the research walkthrough (Map > Input business
 /// type), each with the items it sells, plus "Other business" for anything
 /// typed in. Competitor, space-fit and student-demand values are prototype
-/// assumptions.
+/// assumptions. Space-type fit is off for now because the prototype lists
+/// storefronts only (`preferredLots` is empty, so every space fits).
 library;
 
 import 'business_types.dart';
@@ -14,7 +15,7 @@ const businessTypes = <BusinessType>[
     label: 'Eatery / Karinderya / Food Stall',
     category: BusinessCategory.foodAndBeverage,
     competitors: {'Carinderia': 1.0, 'Fast-food stall': 0.6, 'Snack stall': 0.3},
-    preferredLots: {'Ground-floor unit', 'Shop-house', 'Stall space'},
+    preferredLots: {},
     products: [
       ProductOption('Rice meals (ulam)', 0.6),
       ProductOption('Silog', 0.8),
@@ -30,7 +31,7 @@ const businessTypes = <BusinessType>[
     label: 'Café / Beverage Kiosk',
     category: BusinessCategory.foodAndBeverage,
     competitors: {'Milk tea shop': 1.0, 'Coffee shop': 0.7, 'Snack stall': 0.4, 'Fast-food stall': 0.2},
-    preferredLots: {'Stall space', 'Corner lot', 'Ground-floor unit'},
+    preferredLots: {},
     products: [
       ProductOption('Iced coffee', 0.8),
       ProductOption('Hot coffee', 0.6),
@@ -46,7 +47,7 @@ const businessTypes = <BusinessType>[
     label: 'Sari-Sari Store / Convenience Store',
     category: BusinessCategory.retail,
     competitors: {'Snack stall': 0.3},
-    preferredLots: {'Ground-floor unit', 'Shop-house', 'Stall space'},
+    preferredLots: {},
     products: [
       ProductOption('Canned goods', 0.4),
       ProductOption('Instant noodles', 0.7),
@@ -64,7 +65,7 @@ const businessTypes = <BusinessType>[
     label: 'Mini-Grocery / General Merchandise',
     category: BusinessCategory.retail,
     competitors: {'Snack stall': 0.2, 'Fast-food stall': 0.15},
-    preferredLots: {'Ground-floor unit', 'Corner lot', 'Shop-house'},
+    preferredLots: {},
     products: [
       ProductOption('Rice', 0.2),
       ProductOption('Frozen meats / poultry', 0.2),
@@ -80,7 +81,7 @@ const businessTypes = <BusinessType>[
     label: 'Bakery / Bakeshop',
     category: BusinessCategory.foodAndBeverage,
     competitors: {'Bakery': 1.0, 'Coffee shop': 0.4, 'Snack stall': 0.3},
-    preferredLots: {'Ground-floor unit', 'Shop-house'},
+    preferredLots: {},
     products: [
       ProductOption('Pan de sal', 0.45),
       ProductOption('Loaf / sliced bread', 0.4),
@@ -94,7 +95,7 @@ const businessTypes = <BusinessType>[
     id: 'Pharmacy',
     label: 'Pharmacy / Drugstore',
     category: BusinessCategory.healthAndWellness,
-    preferredLots: {'Ground-floor unit', 'Corner lot', 'Shop-house'},
+    preferredLots: {},
     products: [
       ProductOption('OTC medicines', 0.3),
       ProductOption('Prescription meds', 0.2),
@@ -108,7 +109,7 @@ const businessTypes = <BusinessType>[
     id: 'Water refilling',
     label: 'Water Refilling / LPG Retail',
     category: BusinessCategory.retail,
-    preferredLots: {'Ground-floor unit', 'Corner lot'},
+    preferredLots: {},
     products: [
       ProductOption('Purified / alkaline drinking water gallons', 0.2),
       ProductOption('Water jugs / caps', 0.2),
@@ -120,7 +121,7 @@ const businessTypes = <BusinessType>[
     id: 'Hardware',
     label: 'Hardware & Construction Supply',
     category: BusinessCategory.retail,
-    preferredLots: {'Corner lot', 'Ground-floor unit', 'Shop-house'},
+    preferredLots: {},
     products: [
       ProductOption('Cement / hollow blocks / sand', 0.05),
       ProductOption('Nails / fasteners', 0.1),
@@ -135,7 +136,7 @@ const businessTypes = <BusinessType>[
     id: 'Auto parts',
     label: 'Auto & Motorcycle Parts / Repair',
     category: BusinessCategory.automotive,
-    preferredLots: {'Corner lot', 'Shop-house', 'Ground-floor unit'},
+    preferredLots: {},
     products: [
       ProductOption('Motor oil / lubricants', 0.1),
       ProductOption('Tires / inner tubes', 0.1),
@@ -149,7 +150,7 @@ const businessTypes = <BusinessType>[
     id: 'Office supplies',
     label: 'School & Office Supplies / Printing',
     category: BusinessCategory.retail,
-    preferredLots: {'Ground-floor unit', 'Stall space', 'Corner lot'},
+    preferredLots: {},
     products: [
       ProductOption('Notebooks / paper / pens', 0.95),
       ProductOption('Folders / stationery', 0.9),
@@ -162,7 +163,7 @@ const businessTypes = <BusinessType>[
     id: 'Laundry',
     label: 'Laundry & Garment Care',
     category: BusinessCategory.services,
-    preferredLots: {'Ground-floor unit', 'Shop-house', 'Corner lot'},
+    preferredLots: {},
     products: [
       ProductOption('Wash-dry-fold laundry', 0.3),
       ProductOption('Self-service laundry', 0.35),
@@ -175,7 +176,7 @@ const businessTypes = <BusinessType>[
     id: 'Salon',
     label: 'Salon / Barbershop / Wellness',
     category: BusinessCategory.services,
-    preferredLots: {'Ground-floor unit', 'Shop-house', 'Corner lot'},
+    preferredLots: {},
     products: [
       ProductOption('Haircuts', 0.5),
       ProductOption('Hair coloring / treatment', 0.4),
@@ -189,7 +190,7 @@ const businessTypes = <BusinessType>[
     id: 'Electronics',
     label: 'Electronics & Gadget Shop',
     category: BusinessCategory.retail,
-    preferredLots: {'Ground-floor unit', 'Stall space', 'Corner lot'},
+    preferredLots: {},
     products: [
       ProductOption('Phone cases / tempered glass', 0.8),
       ProductOption('Chargers / cables', 0.7),
@@ -202,7 +203,7 @@ const businessTypes = <BusinessType>[
     id: 'Pet supplies',
     label: 'Pet Supplies & Feeds Store',
     category: BusinessCategory.retail,
-    preferredLots: {'Ground-floor unit', 'Shop-house'},
+    preferredLots: {},
     products: [
       ProductOption('Pet food', 0.2),
       ProductOption('Pet treats / grooming / accessories', 0.25),

@@ -219,12 +219,31 @@ class CityData {
               ),
             )
             .toList();
-    final remoteLots = _asList(data['listings'], 'listings').map((value) {
+    final allRemoteLots = _asList(data['listings'], 'listings').map((value) {
       final item = _asMap(value, 'listings[]');
       final base = makePoint({...item, 'name': item['type']}, 'listings[]');
       final features = _asList(item['features'], 'listings[].features')
           .map((feature) => _asString(feature, 'listings[].features[]'))
-          .join(', ');
+          .toList();
+      final photo = _firstText(item, ['photoUrl', 'imageUrl', 'photo']);
+      // Website records often have no owner contact yet, so the prototype fills
+      // in made-up details (the same ones every time for the same listing).
+      final dummy = dummyOwnerFor(base.id);
+      final ownerText = _firstText(item, ['businessName', 'ownerName']);
+      final owner = ownerText.isEmpty ? dummy.name : ownerText;
+      final contact = _firstText(item, ['contact', 'contactNumber', 'phone']);
+      final email = _firstText(item, ['email', 'contactEmail', 'ownerEmail']);
+      final socials = item['socials'] is Map
+          ? {
+              for (final e in (item['socials'] as Map).entries)
+                '${e.key}': '${e.value}',
+            }
+          : <String, String>{};
+      final photos = item['photos'] is List
+          ? [for (final p in item['photos'] as List) '$p']
+          : item['images'] is List
+          ? [for (final p in item['images'] as List) '$p']
+          : [if (photo.isNotEmpty) photo];
       return CommercialLot(
         id: base.id,
         name: base.name,
@@ -238,12 +257,21 @@ class CityData {
           item['monthlyRent'],
           'listings[].monthlyRent',
         ).round(),
-        owner: _asString(item['businessName'], 'listings[].businessName'),
-        feature: features,
-        contact: _firstText(item, ['contact', 'contactNumber', 'phone', 'email']),
-        photoUrl: _firstText(item, ['photoUrl', 'imageUrl', 'photo']),
+        owner: owner,
+        features: features,
+        contact: contact.isEmpty ? dummy.contact : contact,
+        email: email.isEmpty ? dummy.email : email,
+        socials: socials.isEmpty ? dummy.socials : socials,
+        address: _firstText(item, ['address', 'streetAddress', 'location']),
+        description: _firstText(item, ['description', 'details']),
+        photos: photos,
+        isSample: contact.isEmpty || email.isEmpty || socials.isEmpty,
       );
     }).toList();
+    // For now the prototype lists storefronts only.
+    final remoteLots = storefrontOnly
+        ? allRemoteLots.where((lot) => lot.isStorefront).toList()
+        : allRemoteLots;
 
     // Website infrastructure records feed the foot-traffic and hazard layers.
     // A kind found in the website data replaces the bundled sample points of
@@ -563,17 +591,6 @@ class MapProjection {
       (yMeters - originY) * scale + offsetY,
     );
   }
-
-  ({double latitude, double longitude}) unproject(Offset point) {
-    final xMeters = (point.dx - offsetX) / scale + originX;
-    final yMeters = (point.dy - offsetY) / scale + originY;
-    return (
-      latitude: latitudeOrigin - yMeters / 110574,
-      longitude:
-          longitudeOrigin +
-          xMeters / (111320 * math.cos(latitudeOrigin * math.pi / 180)),
-    );
-  }
 }
 
 class Barangay {
@@ -722,23 +739,58 @@ class CommercialLot extends CityPoint {
     required this.areaSqm,
     required this.rentPerMonth,
     required this.owner,
-    required this.feature,
+    this.features = const [],
     this.contact = '',
-    this.photoUrl,
+    this.email = '',
+    this.socials = const {},
+    this.address = '',
+    this.description = '',
+    this.details = const {},
+    this.photos = const [],
+    this.isSample = false,
   });
 
   final String type;
   final int areaSqm;
   final int rentPerMonth;
+  /// Name of the owner.
   final String owner;
-  final String feature;
 
-  /// How to reach the owner (phone or email). Empty when the listing has no
-  /// contact, in which case the app offers an inquiry message instead.
+  /// What the space has (street frontage, roll-up shutter, utilities, ...).
+  final List<String> features;
+
+  /// The features as one line.
+  String get feature => features.join(', ');
+
+  /// Owner's contact number. Empty when the listing has none, in which case
+  /// the app offers an inquiry message instead.
   final String contact;
 
-  /// Optional picture of the space. The app draws a placeholder without one.
-  final String? photoUrl;
+  /// Owner's email. Empty when the listing has none.
+  final String email;
+
+  /// Owner's social media, platform to handle or link (for example
+  /// `Facebook: facebook.com/...`). Empty when the owner has none.
+  final Map<String, String> socials;
+
+  /// The exact street address of the space.
+  final String address;
+
+  /// A short description of the space.
+  final String description;
+
+  /// Lease details such as lease term, advance and deposit, availability.
+  final Map<String, String> details;
+
+  /// Pictures of the space: asset paths (`assets/...`) or web links. The app
+  /// draws a placeholder when there are none.
+  final List<String> photos;
+
+  /// True for the made-up records bundled with the prototype.
+  final bool isSample;
+
+  /// Whether this is a storefront (a ground-floor unit or shop-house).
+  bool get isStorefront => storefrontLotTypes.contains(type);
 
   factory CommercialLot.fromJson(
     Map<String, dynamic> json,
@@ -759,12 +811,43 @@ class CommercialLot extends CityPoint {
       areaSqm: (json['areaSqm'] as num).toInt(),
       rentPerMonth: (json['rentPerMonth'] as num).toInt(),
       owner: json['owner'] as String,
-      feature: json['feature'] as String,
+      features: json['features'] is List
+          ? [for (final f in json['features'] as List) '$f']
+          : [if (json['feature'] is String) json['feature'] as String],
       contact: json['contact'] as String? ?? '',
-      photoUrl: json['photoUrl'] as String?,
+      email: json['email'] as String? ?? '',
+      socials: json['socials'] is Map
+          ? {
+              for (final e in (json['socials'] as Map).entries)
+                '${e.key}': '${e.value}',
+            }
+          : const {},
+      address: json['address'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      details: json['details'] is Map
+          ? {
+              for (final e in (json['details'] as Map).entries)
+                '${e.key}': '${e.value}',
+            }
+          : const {},
+      photos: json['photos'] is List
+          ? [for (final p in json['photos'] as List) '$p']
+          : const [],
+      isSample: json['sample'] as bool? ?? false,
     );
   }
 }
+
+/// The prototype lists storefronts for lease only. Set to false to also list
+/// other space types (corner lots, stalls) that the website may supply.
+const bool storefrontOnly = true;
+
+/// Lot types that count as a storefront.
+const Set<String> storefrontLotTypes = {
+  'Storefront',
+  'Ground-floor unit',
+  'Shop-house',
+};
 
 /// An establishment that brings customers to nearby businesses.
 class TrafficSource extends CityPoint {
@@ -858,3 +941,48 @@ const int gridColumns = 23;
 const int gridRows = 27;
 const double gridCellSize = 16.1;
 const double metersPerCell = 509;
+
+/// Made-up owner details for listings that arrive without any.
+class DummyOwner {
+  const DummyOwner({
+    required this.name,
+    required this.email,
+    required this.contact,
+    required this.socials,
+  });
+
+  final String name;
+  final String email;
+  final String contact;
+  final Map<String, String> socials;
+}
+
+const _dummyFirstNames = [
+  'Maria', 'Jose', 'Ana', 'Ramon', 'Liza', 'Carlo', 'Rosa', 'Eduardo',
+];
+const _dummyLastNames = [
+  'Reyes', 'Santos', 'Cruz', 'Dela Cruz', 'Garcia', 'Mendoza', 'Bautista',
+  'Villanueva',
+];
+
+/// The same made-up owner for the same listing [id], every time.
+DummyOwner dummyOwnerFor(String id) {
+  var hash = 17;
+  for (final unit in id.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  final first = _dummyFirstNames[hash % _dummyFirstNames.length];
+  final last = _dummyLastNames[(hash ~/ 8) % _dummyLastNames.length];
+  final handle = 'sample.${first.toLowerCase()}${last.toLowerCase().replaceAll(' ', '')}';
+  final digits = (hash % 9000 + 1000).toString();
+  final number = '0917 555 $digits';
+  return DummyOwner(
+    name: '$first $last',
+    email: '$handle@example.com',
+    contact: number,
+    socials: {
+      'Facebook': 'facebook.com/$handle',
+      if (hash.isEven) 'Instagram': '@$handle',
+    },
+  );
+}

@@ -42,7 +42,7 @@ Map<String, dynamic> _listing(Map<String, dynamic> extra) => {
   'barangayId': 1,
   'areaSqm': 50,
   'monthlyRent': 12000,
-  'businessName': 'Sample business',
+  'businessName': 'Sample owner',
   'features': ['Parking'],
   ...extra,
 };
@@ -50,36 +50,97 @@ Map<String, dynamic> _listing(Map<String, dynamic> extra) => {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('Bundled available spaces list a contact for the owner', () async {
+  test('Bundled listings are storefronts with full details', () async {
     final city = await CityData.loadBundled();
-    expect(city.lots, isNotEmpty);
-    expect(city.lots.every((lot) => lot.contact.isNotEmpty), isTrue);
-    // The sample data has no photos, so the app draws a placeholder.
-    expect(city.lots.every((lot) => lot.photoUrl == null), isTrue);
+    expect(city.lots, hasLength(24));
+    for (final lot in city.lots) {
+      expect(lot.type, 'Storefront', reason: lot.id);
+      expect(lot.isStorefront, isTrue);
+      expect(lot.isSample, isTrue);
+      // Exact address, in Valenzuela and in the lot's barangay.
+      expect(lot.address, contains(lot.barangay), reason: lot.id);
+      expect(lot.address, contains('Valenzuela City'), reason: lot.id);
+      // Owner details.
+      expect(lot.owner, isNotEmpty);
+      expect(lot.email, contains('@'), reason: lot.id);
+      expect(lot.contact, isNotEmpty);
+      // Details and features of the space.
+      expect(lot.description, isNotEmpty);
+      expect(lot.features.length, greaterThanOrEqualTo(3), reason: lot.id);
+      expect(
+        lot.details.keys,
+        containsAll(['Floors', 'Lease term', 'Advance and deposit', 'Availability']),
+      );
+      // The three sample pictures, in a different order per listing.
+      expect(lot.photos, hasLength(3));
+      expect(lot.photos.toSet(), hasLength(3));
+      expect(lot.photos.every((p) => p.startsWith('assets/listings/')), isTrue);
+    }
+    // Some owners have social media and some do not.
+    expect(city.lots.any((lot) => lot.socials.isNotEmpty), isTrue);
+    expect(city.lots.any((lot) => lot.socials.isEmpty), isTrue);
+    // Owners are people, and a few own several spaces.
+    expect({for (final lot in city.lots) lot.owner}.length, lessThan(24));
+    // Every space's first picture is one of the three samples.
+    expect(
+      {for (final lot in city.lots) lot.photos.first}.length,
+      3,
+    );
   });
 
-  test('Website listings may carry a contact and a photo', () async {
+  test('Website listings carry the same details when supplied', () async {
     final bundled = await CityData.loadBundled();
     final city = bundled.withRemoteData(
       _snapshot(bundled, [
         _listing({
           'contact': '0918 000 1111',
+          'email': 'owner@example.com',
+          'address': '1 Sample Street, Karuhatan, Valenzuela City',
+          'description': 'A corner shop-house.',
           'photoUrl': 'https://example.test/space.jpg',
         }),
       ]),
     );
-    expect(city.lots.single.contact, '0918 000 1111');
-    expect(city.lots.single.photoUrl, 'https://example.test/space.jpg');
+    final lot = city.lots.single;
+    expect(lot.contact, '0918 000 1111');
+    expect(lot.email, 'owner@example.com');
+    expect(lot.address, '1 Sample Street, Karuhatan, Valenzuela City');
+    expect(lot.description, 'A corner shop-house.');
+    expect(lot.photos, ['https://example.test/space.jpg']);
+    expect(lot.features, ['Parking']);
+    expect(lot.feature, 'Parking');
+    expect(lot.isSample, isFalse);
   });
 
-  test('Listings without those fields still load', () async {
+  test('Listings without the extra fields still load', () async {
     final bundled = await CityData.loadBundled();
     final city = bundled.withRemoteData(_snapshot(bundled, [_listing({})]));
-    expect(city.lots.single.contact, '');
-    expect(city.lots.single.photoUrl, '');
+    final lot = city.lots.single;
+    expect(lot.contact, '');
+    expect(lot.email, '');
+    expect(lot.address, '');
+    expect(lot.photos, isEmpty);
+    expect(lot.socials, isEmpty);
     final other = bundled.withRemoteData(
       _snapshot(bundled, [_listing({'phone': '0999 123 4567'})]),
     );
     expect(other.lots.single.contact, '0999 123 4567');
+  });
+
+  test('Only storefronts are listed for now', () async {
+    final bundled = await CityData.loadBundled();
+    final city = bundled.withRemoteData(
+      _snapshot(bundled, [
+        _listing({'id': 1, 'type': 'Ground-floor unit'}),
+        _listing({'id': 2, 'type': 'Shop-house'}),
+        _listing({'id': 3, 'type': 'Corner lot'}),
+        _listing({'id': 4, 'type': 'Stall space'}),
+      ]),
+    );
+    expect(storefrontOnly, isTrue);
+    expect(city.lots.map((lot) => lot.type).toList(), [
+      'Ground-floor unit',
+      'Shop-house',
+    ]);
   });
 }

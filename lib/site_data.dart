@@ -591,6 +591,16 @@ class MapProjection {
       (yMeters - originY) * scale + offsetY,
     );
   }
+
+  ({double latitude, double longitude}) unproject(Offset point) {
+    final xMeters = (point.dx - offsetX) / scale + originX;
+    final yMeters = (point.dy - offsetY) / scale + originY;
+    final longitude =
+        xMeters / (111320 * math.cos(latitudeOrigin * math.pi / 180)) +
+        longitudeOrigin;
+    final latitude = latitudeOrigin - yMeters / 110574;
+    return (latitude: latitude, longitude: longitude);
+  }
 }
 
 class Barangay {

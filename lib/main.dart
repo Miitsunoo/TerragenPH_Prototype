@@ -1220,11 +1220,13 @@ class _AppHomePageState extends State<_AppHomePage> {
   bool _useEntropy = true;
   final _customWeights = <double>[40, 30, 30];
   final _layers = <String, bool>{
+    'heatmap': true,
     'schools': true,
     'traffic': true,
     'businesses': true,
     'lots': true,
   };
+  String? _selectedCategoryFilter;
   bool _hazardScreening = true;
 
   /// Listing (index into the city's lots) pinned on the map, if any.
@@ -1697,6 +1699,13 @@ class _AppHomePageState extends State<_AppHomePage> {
             Navigator.of(context).pop();
             _showListingOnMap(index);
           },
+          onSelectCategoryFilter: (category) {
+            Navigator.of(context).pop();
+            setState(() {
+              _selectedCategoryFilter = category;
+              _tabIndex = 0;
+            });
+          },
         ),
       ),
     );
@@ -1717,6 +1726,11 @@ class _AppHomePageState extends State<_AppHomePage> {
         result: _result,
         selected: selected,
         layers: _layers,
+        categoryFilter: _selectedCategoryFilter,
+        onClearCategoryFilter: () => setState(() => _selectedCategoryFilter = null),
+        onSelectCategoryFilter: (category) => setState(() {
+          _selectedCategoryFilter = category;
+        }),
         schoolRadius: _schoolRadius,
         profile: _profile,
         hazardScreening: _hazardScreening,
@@ -1766,6 +1780,12 @@ class _AppHomePageState extends State<_AppHomePage> {
         onDeleteInquiry: _deleteInquiry,
         onOpenChat: _openChat,
         onShowOnMap: _showListingOnMap,
+        onSelectCategoryFilter: (category) {
+          setState(() {
+            _selectedCategoryFilter = category;
+            _tabIndex = 0;
+          });
+        },
       ),
       _SavedPage(
         city: widget.city,
@@ -1779,6 +1799,12 @@ class _AppHomePageState extends State<_AppHomePage> {
         onRemoveListing: _toggleListing,
         onSetInquiry: _setInquiry,
         onShowOnMap: _showListingOnMap,
+        onSelectCategoryFilter: (category) {
+          setState(() {
+            _selectedCategoryFilter = category;
+            _tabIndex = 0;
+          });
+        },
       ),
       _AccountPage(
         embedded: true,
@@ -1943,6 +1969,9 @@ class _MapPage extends StatefulWidget {
     required this.onSaveSite,
     required this.onShowLots,
     this.focusedLot,
+    this.categoryFilter,
+    this.onClearCategoryFilter,
+    this.onSelectCategoryFilter,
   });
 
   /// Listing pinned on the map (zoomed to its exact location).
@@ -1952,6 +1981,9 @@ class _MapPage extends StatefulWidget {
   final ScoringResult result;
   final SiteCell selected;
   final Map<String, bool> layers;
+  final String? categoryFilter;
+  final VoidCallback? onClearCategoryFilter;
+  final ValueChanged<String>? onSelectCategoryFilter;
   final double schoolRadius;
   final BusinessProfile profile;
 
@@ -2093,12 +2125,63 @@ class _MapPageState extends State<_MapPage> {
     bool counts(TrafficKind kind) =>
         widget.profile.trafficWeight(kind) > 0 &&
         (widget.sources?.contains(kind) ?? true);
-    final trafficShown = (widget.layers['traffic'] ?? false)
+
+    Set<TrafficKind>? allowedTrafficKinds(String? category) {
+      if (category == null) return null;
+      return switch (category) {
+        'Transport' => {TrafficKind.terminal},
+        'Healthcare' => {TrafficKind.health},
+        'Shopping' => {TrafficKind.mall, TrafficKind.market},
+        'Grocery' => {TrafficKind.market, TrafficKind.mall},
+        'Leisure' => {TrafficKind.park, TrafficKind.mall},
+        'Parks' => {TrafficKind.park},
+        _ => <TrafficKind>{},
+      };
+    }
+
+    final catKinds = allowedTrafficKinds(widget.categoryFilter);
+    final isCategoryActive = widget.categoryFilter != null;
+
+    final trafficShown = (isCategoryActive
+            ? (catKinds != null && catKinds.isNotEmpty)
+            : (widget.layers['traffic'] ?? false))
         ? [
             for (final source in widget.city.trafficSources)
-              if (counts(source.kind)) source,
+              if (isCategoryActive
+                  ? catKinds!.contains(source.kind)
+                  : counts(source.kind))
+                source,
           ]
         : const <TrafficSource>[];
+
+    final effectiveLayers = <String, bool>{
+      'heatmap': widget.layers['heatmap'] ?? true,
+      'schools': isCategoryActive
+          ? widget.categoryFilter == 'Education'
+          : (widget.layers['schools'] ?? false),
+      'businesses':
+          isCategoryActive ? false : (widget.layers['businesses'] ?? false),
+      'lots': isCategoryActive
+          ? widget.categoryFilter == 'Parking'
+          : (widget.layers['lots'] ?? false),
+      'traffic': isCategoryActive
+          ? (catKinds != null && catKinds.isNotEmpty)
+          : (widget.layers['traffic'] ?? false),
+    };
+
+    int filteredCount = 0;
+    if (widget.categoryFilter == 'Education') {
+      filteredCount = widget.city.schools.length;
+    } else if (widget.categoryFilter == 'Parking') {
+      filteredCount = widget.city.lots
+          .where(
+            (l) => l.features.any((f) => f.toLowerCase().contains('parking')),
+          )
+          .length;
+    } else if (catKinds != null) {
+      filteredCount = trafficShown.length;
+    }
+
     final hazardsShown = widget.hazardScreening
         ? [
             for (final hazard in widget.city.hazards)
@@ -2159,7 +2242,7 @@ class _MapPageState extends State<_MapPage> {
                         cells: widget.result.cells,
                         selected: widget.selected,
                         focusedLot: widget.focusedLot,
-                        layers: widget.layers,
+                        layers: effectiveLayers,
                         focusBarangay: widget.result.focusBarangay,
                         isDirectCompetitor: widget.profile.isDirectCompetitor,
                         trafficSources: trafficShown,
@@ -2190,6 +2273,13 @@ class _MapPageState extends State<_MapPage> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
+                    _LayerChip(
+                      label: 'Heatmap',
+                      selected: widget.layers['heatmap'] ?? true,
+                      markerColor: forest,
+                      onTap: () => widget.onLayerChanged('heatmap'),
+                    ),
+                    const SizedBox(width: 7),
                     _LayerChip(
                       label: 'Customer infra',
                       selected: widget.layers['traffic']!,
@@ -2227,6 +2317,65 @@ class _MapPageState extends State<_MapPage> {
                 ),
               ),
             ),
+            if (isCategoryActive)
+              Positioned(
+                top: 102,
+                left: 12,
+                right: 70,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: forest,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black26,
+                        blurRadius: 4,
+                        offset: Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _AreaRatingsCard.icons[widget.categoryFilter] ??
+                            Icons.place,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${widget.categoryFilter}: $filteredCount establishment${filteredCount == 1 ? '' : 's'}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      GestureDetector(
+                        onTap: widget.onClearCategoryFilter,
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: const BoxDecoration(
+                            color: Colors.white24,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 12,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             Positioned(
               right: 12,
               top: 110,
@@ -2507,46 +2656,48 @@ class _CityMapPainter extends CustomPainter {
 
     canvas.save();
     canvas.clipPath(cityPath);
-    for (final cell in cells) {
-      final isAlternative = alternativeIds.contains(cell.id);
-      final cellRect = RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          cell.x * gridCellSize + 1,
-          cell.y * gridCellSize + 1,
-          gridCellSize - 2,
-          gridCellSize - 2,
-        ),
-        const Radius.circular(4),
-      );
-      if (screening && cell.isUnsuitable) {
-        _paintHatched(canvas, cellRect);
-        continue;
-      }
-      canvas.drawRRect(
-        cellRect,
-        Paint()
-          ..color = heatColor(isAlternative ? cell.openHeat : cell.heat)
-              .withValues(
-                alpha: focusBarangay == null || isAlternative
-                    ? 0.74
-                    : 0.74 * (0.4 + 0.6 * cell.fit),
-              ),
-      );
-      if (isAlternative) {
+    if (layers['heatmap'] ?? true) {
+      for (final cell in cells) {
+        final isAlternative = alternativeIds.contains(cell.id);
+        final cellRect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            cell.x * gridCellSize + 1,
+            cell.y * gridCellSize + 1,
+            gridCellSize - 2,
+            gridCellSize - 2,
+          ),
+          const Radius.circular(4),
+        );
+        if (screening && cell.isUnsuitable) {
+          _paintHatched(canvas, cellRect);
+          continue;
+        }
         canvas.drawRRect(
           cellRect,
           Paint()
-            ..color = Colors.white
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2,
+            ..color = heatColor(isAlternative ? cell.openHeat : cell.heat)
+                .withValues(
+                  alpha: focusBarangay == null || isAlternative
+                      ? 0.74
+                      : 0.74 * (0.4 + 0.6 * cell.fit),
+                ),
         );
-        canvas.drawRRect(
-          cellRect.deflate(1.4),
-          Paint()
-            ..color = ink
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1,
-        );
+        if (isAlternative) {
+          canvas.drawRRect(
+            cellRect,
+            Paint()
+              ..color = Colors.white
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2,
+          );
+          canvas.drawRRect(
+            cellRect.deflate(1.4),
+            Paint()
+              ..color = ink
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1,
+          );
+        }
       }
     }
     for (final hazard in hazards) {
@@ -4219,10 +4370,12 @@ class _MessagePage extends StatefulWidget {
     required this.onDeleteInquiry,
     required this.onOpenChat,
     required this.onShowOnMap,
+    this.onSelectCategoryFilter,
   });
 
   final ValueChanged<int> onShowOnMap;
   final ValueChanged<int> onOpenChat;
+  final ValueChanged<String>? onSelectCategoryFilter;
   final CityData city;
 
   /// Listing index to whether the inquiry is sent (false means unsent).
@@ -4427,6 +4580,7 @@ class _MessagePageState extends State<_MessagePage> {
                       inquiries: widget.inquiries,
                       onToggleSave: widget.onToggleListing,
                       onSetInquiry: widget.onSetInquiry,
+                      onSelectCategory: widget.onSelectCategoryFilter,
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: forest,
@@ -4662,6 +4816,7 @@ Future<void> _openListingDetails(
   required Map<int, bool> inquiries,
   required ValueChanged<int> onToggleSave,
   required void Function(int index, bool sent) onSetInquiry,
+  ValueChanged<String>? onSelectCategory,
 }) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -4673,6 +4828,7 @@ Future<void> _openListingDetails(
         inquiries: inquiries,
         onToggleSave: onToggleSave,
         onSetInquiry: onSetInquiry,
+        onSelectCategory: onSelectCategory,
       ),
     ),
   );
@@ -4696,6 +4852,7 @@ class _ListingDetailsPage extends StatefulWidget {
     required this.inquiries,
     required this.onToggleSave,
     required this.onSetInquiry,
+    this.onSelectCategory,
   });
 
   final CityData city;
@@ -4705,6 +4862,7 @@ class _ListingDetailsPage extends StatefulWidget {
   final Map<int, bool> inquiries;
   final ValueChanged<int> onToggleSave;
   final void Function(int index, bool sent) onSetInquiry;
+  final ValueChanged<String>? onSelectCategory;
 
   @override
   State<_ListingDetailsPage> createState() => _ListingDetailsPageState();
@@ -4905,7 +5063,13 @@ class _ListingDetailsPageState extends State<_ListingDetailsPage> {
                       for (final entry in lot.details.entries)
                         _ProfileFact(label: entry.key, value: entry.value),
                       _heading('Discover the area'),
-                      _AreaRatingsCard(area: _area),
+                      _AreaRatingsCard(
+                        area: _area,
+                        onSelectCategory: (category) {
+                          Navigator.of(context).pop();
+                          widget.onSelectCategory?.call(category);
+                        },
+                      ),
                       _heading("What's nearby"),
                       _NearbyList(
                         places: _area.nearby,
@@ -5159,9 +5323,11 @@ class _SavedPage extends StatefulWidget {
     required this.onRemoveListing,
     required this.onSetInquiry,
     required this.onShowOnMap,
+    this.onSelectCategoryFilter,
   });
 
   final ValueChanged<int> onShowOnMap;
+  final ValueChanged<String>? onSelectCategoryFilter;
   final CityData city;
   final ScoringResult result;
   final Map<String, int> savedSites;
@@ -5347,6 +5513,7 @@ class _SavedPageState extends State<_SavedPage> {
                   inquiries: widget.inquiries,
                   onToggleSave: widget.onRemoveListing,
                   onSetInquiry: widget.onSetInquiry,
+                  onSelectCategory: widget.onSelectCategoryFilter,
                 ),
                 style: TextButton.styleFrom(foregroundColor: forest),
                 child: const Text('View details'),
@@ -5993,9 +6160,11 @@ class _CommercialLotsSheet extends StatelessWidget {
     required this.onSetInquiry,
     required this.onSaveListing,
     required this.onShowOnMap,
+    this.onSelectCategoryFilter,
   });
 
   final ValueChanged<int> onShowOnMap;
+  final ValueChanged<String>? onSelectCategoryFilter;
   final CityData city;
   final SiteCell cell;
 
@@ -6208,6 +6377,7 @@ class _CommercialLotsSheet extends StatelessWidget {
                                     inquiries: inquiries,
                                     onToggleSave: onSaveListing,
                                     onSetInquiry: onSetInquiry,
+                                    onSelectCategory: onSelectCategoryFilter,
                                   ),
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: forest,
@@ -6293,11 +6463,12 @@ String _formatAmount(int amount) {
 /// "Discover the area": an overall score and a bar for each everyday need,
 /// estimated from the places around the listing.
 class _AreaRatingsCard extends StatelessWidget {
-  const _AreaRatingsCard({required this.area});
+  const _AreaRatingsCard({required this.area, this.onSelectCategory});
 
   final AreaInfo area;
+  final ValueChanged<String>? onSelectCategory;
 
-  static const _icons = <String, IconData>{
+  static const icons = <String, IconData>{
     'Transport': Icons.directions_bus_rounded,
     'Healthcare': Icons.local_hospital_outlined,
     'Education': Icons.school_outlined,
@@ -6308,43 +6479,51 @@ class _AreaRatingsCard extends StatelessWidget {
     'Parks': Icons.park_outlined,
   };
 
-  Widget _bar(AreaRating rating) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          CircleAvatar(
-            radius: 15,
-            backgroundColor: mist,
-            child: Icon(_icons[rating.label] ?? Icons.place_outlined,
-                size: 16, color: forest),
+  Widget _bar(AreaRating rating) => InkWell(
+        onTap: () => onSelectCategory?.call(rating.label),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 15,
+                    backgroundColor: mist,
+                    child: Icon(icons[rating.label] ?? Icons.place_outlined,
+                        size: 16, color: forest),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      rating.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: mute, fontSize: 13),
+                    ),
+                  ),
+                  Text(
+                    '${rating.count}',
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: (rating.count / 5).clamp(0.0, 1.0),
+                  minHeight: 5,
+                  backgroundColor: mist,
+                  valueColor: const AlwaysStoppedAnimation(forest),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              rating.label,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: mute, fontSize: 13),
-            ),
-          ),
-          Text(
-            rating.score.toStringAsFixed(1),
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-          ),
-        ],
-      ),
-      const SizedBox(height: 6),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(4),
-        child: LinearProgressIndicator(
-          value: rating.score / 5,
-          minHeight: 5,
-          backgroundColor: mist,
-          valueColor: const AlwaysStoppedAnimation(forest),
         ),
-      ),
-    ],
-  );
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -6352,51 +6531,6 @@ class _AreaRatingsCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: mist,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              Column(
-                children: [
-                  Text(
-                    area.overall.toStringAsFixed(1),
-                    style: const TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'What the area offers: ${area.barangay}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Estimated from ${area.placeCount} places within '
-                      '${AreaInfo.radiusMeters ~/ 1000} km',
-                      style: const TextStyle(fontSize: 12.5, height: 1.35),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
         for (var i = 0; i < ratings.length; i += 2)
           Padding(
             padding: const EdgeInsets.only(bottom: 14),

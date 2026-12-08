@@ -26,11 +26,12 @@ class NearbyPlace {
       meters < 1000 ? '$meters m' : '${(meters / 1000).toStringAsFixed(1)} km';
 }
 
-/// A 1-5 score for one everyday need.
+/// The count of everyday need establishments in an area.
 class AreaRating {
-  const AreaRating(this.label, this.score);
+  const AreaRating(this.label, this.count, [this.score = 0.0]);
 
   final String label;
+  final int count;
   final double score;
 }
 
@@ -124,23 +125,54 @@ class AreaInfo {
     return (math.min(5.0, 1 + closeness + variety) * 10).round() / 10;
   }
 
+  static int _count(List<NearbyPlace> places, Set<String> categories) {
+    return places
+        .where((p) => categories.contains(p.category) && p.meters <= radiusMeters)
+        .length;
+  }
+
   factory AreaInfo.forLot(CityData city, CommercialLot lot) {
     final nearby = nearbyPlaces(city, lot);
     final hasParking = lot.features.any(
       (feature) => feature.toLowerCase().contains('parking'),
     );
     final ratings = [
-      AreaRating('Transport', _score(nearby, {'Transport terminal'})),
-      AreaRating('Healthcare', _score(nearby, {'Hospital or clinic'})),
-      AreaRating('Education', _score(nearby, {'School'})),
-      AreaRating('Parking', hasParking ? 4.0 : 2.5),
-      AreaRating('Shopping', _score(nearby, {'Mall or supermarket', 'Market'})),
-      AreaRating('Grocery', _score(nearby, {'Market', 'Mall or supermarket'})),
+      AreaRating(
+        'Transport',
+        _count(nearby, {'Transport terminal'}),
+        _score(nearby, {'Transport terminal'}),
+      ),
+      AreaRating(
+        'Healthcare',
+        _count(nearby, {'Hospital or clinic'}),
+        _score(nearby, {'Hospital or clinic'}),
+      ),
+      AreaRating(
+        'Education',
+        _count(nearby, {'School'}),
+        _score(nearby, {'School'}),
+      ),
+      AreaRating('Parking', hasParking ? 1 : 0, hasParking ? 4.0 : 2.5),
+      AreaRating(
+        'Shopping',
+        _count(nearby, {'Mall or supermarket', 'Market'}),
+        _score(nearby, {'Mall or supermarket', 'Market'}),
+      ),
+      AreaRating(
+        'Grocery',
+        _count(nearby, {'Market', 'Mall or supermarket'}),
+        _score(nearby, {'Market', 'Mall or supermarket'}),
+      ),
       AreaRating(
         'Leisure',
+        _count(nearby, {'Park or plaza', 'Mall or supermarket'}),
         _score(nearby, {'Park or plaza', 'Mall or supermarket'}),
       ),
-      AreaRating('Parks', _score(nearby, {'Park or plaza'})),
+      AreaRating(
+        'Parks',
+        _count(nearby, {'Park or plaza'}),
+        _score(nearby, {'Park or plaza'}),
+      ),
     ];
     return AreaInfo(
       barangay: lot.barangay,

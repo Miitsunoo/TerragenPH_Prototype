@@ -35,10 +35,7 @@ void main() {
         classify('marketplace', tags: '{"amenity":"marketplace"}')?.traffic,
         TrafficKind.market,
       );
-      expect(
-        classify('place_of_worship')?.traffic,
-        TrafficKind.church,
-      );
+      expect(classify('place_of_worship')?.traffic, TrafficKind.church);
       expect(
         classify('bus_station', tags: '{"amenity":"bus_station"}')?.traffic,
         TrafficKind.terminal,
@@ -49,39 +46,28 @@ void main() {
       );
     });
 
-    test('Maps hazards before traffic', () {
-      expect(
-        classify('x', tags: '{"landuse":"landfill"}')?.hazard,
-        HazardKind.dump,
-      );
-      expect(
-        classify('x', name: 'Sewage treatment plant')?.hazard,
-        HazardKind.sewage,
-      );
-      expect(
-        classify('x', tags: '{"building":"industrial"}', name: 'Chemical Corp')
-            ?.hazard,
-        HazardKind.chem,
-      );
-    });
-
     test('Ignores schools, pharmacies and look-alike words', () {
       expect(classify('school', tags: '{"amenity":"school"}'), isNull);
-      expect(classify('pharmacy', tags: '{"amenity":"pharmacy","healthcare":"pharmacy"}'), isNull);
+      expect(
+        classify(
+          'pharmacy',
+          tags: '{"amenity":"pharmacy","healthcare":"pharmacy"}',
+        ),
+        isNull,
+      );
       expect(classify('parking', tags: '{"amenity":"parking"}'), isNull);
       expect(classify('cafe', name: 'Small bites'), isNull);
     });
   });
 
   group('Business rules', () {
-    test('Every business type has traffic weights and hazard rules', () {
+    test('Every business type has traffic weights', () {
       for (final type in businessTypes) {
         final profile = BusinessProfile(type: type, product: '');
         expect(profile.trafficKinds, isNotEmpty, reason: type.id);
         for (final kind in TrafficKind.values) {
           expect(profile.trafficWeight(kind), inInclusiveRange(0, 1));
         }
-        expect(profile.hazardKinds, isNotEmpty, reason: type.id);
       }
     });
 
@@ -90,57 +76,14 @@ void main() {
       expect(hardware.trafficWeight(TrafficKind.construction), 1.0);
       final pharmacy = _profile('Pharmacy');
       expect(pharmacy.trafficWeight(TrafficKind.health), 1.0);
-      expect(pharmacy.hazardRules[HazardKind.sewage]!.unsuitableWithin, 0);
-      expect(pharmacy.hazardRules[HazardKind.sewage]!.cautionWithin, 250);
-      expect(
-        _profile('Eatery').hazardRules[HazardKind.dump]!.unsuitableWithin,
-        250,
-      );
-      expect(hardware.hazardRules[HazardKind.sewage]!.isActive, isFalse);
-    });
-  });
-
-  group('Safety assessment', () {
-    final rules = _profile('Eatery').hazardRules;
-
-    test('Rules out blocks inside the unsuitable distance', () {
-      final result = assessSafety(
-        rules,
-        (kind) => kind == HazardKind.dump ? 204 : double.infinity,
-      );
-      expect(result.isUnsuitable, isTrue);
-      expect(result.findings.single.meters, 200);
-      expect(result.reasons.single, contains('keep 250 m or more'));
-    });
-
-    test('Warns inside the caution distance and is clear beyond it', () {
-      final caution = assessSafety(
-        rules,
-        (kind) => kind == HazardKind.sewage ? 300 : double.infinity,
-      );
-      expect(caution.isCaution, isTrue);
-      expect(caution.reasons.single, contains('nearby, about 300 m away'));
-      final clear = assessSafety(rules, (kind) => 900);
-      expect(clear.level, SafetyLevel.clear);
-      expect(clear.findings, isEmpty);
-    });
-
-    test('Severe findings are listed first', () {
-      final result = assessSafety(
-        rules,
-        (kind) => kind == HazardKind.flood ? 100 : 380,
-      );
-      expect(result.isUnsuitable, isTrue);
-      expect(result.findings.first.severe, isTrue);
     });
   });
 
   group('Heatmap', () {
-    test('Sample foot-traffic and hazard points are bundled', () async {
+    test('Sample foot-traffic points are bundled', () async {
       final city = await CityData.loadBundled();
       expect(city.trafficSources.length, greaterThan(50));
       expect({for (final s in city.trafficSources) s.kind}.length, 11);
-      expect({for (final h in city.hazards) h.kind}, hasLength(HazardKind.values.length));
       expect(city.trafficSources.every((s) => s.barangay.isNotEmpty), isTrue);
     });
 
@@ -169,106 +112,6 @@ void main() {
         }
       }
       expect(changed, greaterThan(10));
-      // Without a business only schools count, as before.
-      final plain = scorer.compute(
-        schoolRadiusMeters: 500,
-        useEntropy: true,
-        customWeights: _weights,
-      );
-      expect(plain.hazardScreening, isFalse);
-      expect(plain.unsuitableCount, 0);
-    });
-
-    test('Hazard screening rules out and flags blocks near hazards', () async {
-      final city = await CityData.loadBundled();
-      final scorer = SiteScorer(city);
-      final profile = _profile('Eatery', 'Lunch sets');
-      final on = scorer.compute(
-        schoolRadiusMeters: 500,
-        useEntropy: true,
-        customWeights: _weights,
-        profile: profile,
-      );
-      final off = scorer.compute(
-        schoolRadiusMeters: 500,
-        useEntropy: true,
-        customWeights: _weights,
-        profile: profile,
-        hazardScreening: false,
-      );
-      expect(on.hazardScreening, isTrue);
-      expect(on.unsuitableCount, greaterThan(0));
-      expect(off.unsuitableCount, 0);
-      expect(
-        on.cells.where((c) => c.safety.isCaution).length,
-        greaterThan(0),
-      );
-      // Ruled-out blocks never appear in rankings and have no score.
-      expect(on.rank().any((c) => c.isUnsuitable), isFalse);
-      expect(on.rank(), hasLength(on.cells.length - on.unsuitableCount));
-      expect(
-        on.cells.where((c) => c.isUnsuitable).every((c) => c.score == 0),
-        isTrue,
-      );
-      expect(on.rank().first.score, 100);
-      expect(on.best.isUnsuitable, isFalse);
-      // A block with a caution scores below its unscreened self relative to
-      // the rest, never above 100.
-      expect(on.cells.every((c) => c.score <= 100), isTrue);
-      // A robust trade has no "keep away" distances in the sample rules.
-      final hardware = scorer.compute(
-        schoolRadiusMeters: 500,
-        useEntropy: true,
-        customWeights: _weights,
-        profile: _profile('Hardware'),
-      );
-      expect(hardware.unsuitableCount, 0);
-    });
-
-    test('Distance to a hazard decides the safety level', () async {
-      final bundled = await CityData.loadBundled();
-      final probe = SiteScorer(bundled)
-          .compute(
-            schoolRadiusMeters: 500,
-            useEntropy: true,
-            customWeights: _weights,
-          )
-          .cells
-          .first;
-      final spot = bundled.schools.first;
-      CityData withHazardAt(double dxBlocks) => CityData(
-        projection: bundled.projection,
-        barangays: bundled.barangays,
-        schools: bundled.schools,
-        businesses: bundled.businesses,
-        infrastructure: const [],
-        lots: bundled.lots,
-        scoringSettings: bundled.scoringSettings,
-        hazards: [
-          HazardSite(
-            id: 'h',
-            name: 'h',
-            barangay: probe.zone,
-            location: spot.location,
-            cellX: probe.x + 0.5 + dxBlocks,
-            cellY: probe.y + 0.5,
-            kind: HazardKind.dump,
-          ),
-        ],
-      );
-      SafetyLevel levelAt(double meters) => SiteScorer(withHazardAt(meters / metersPerCell))
-          .compute(
-            schoolRadiusMeters: 500,
-            useEntropy: true,
-            customWeights: _weights,
-            profile: _profile('Eatery'),
-          )
-          .cell(probe.id)!
-          .safety
-          .level;
-      expect(levelAt(100), SafetyLevel.unsuitable);
-      expect(levelAt(300), SafetyLevel.caution);
-      expect(levelAt(600), SafetyLevel.clear);
     });
 
     test('Website infrastructure replaces sample points of its kind', () async {
@@ -331,7 +174,6 @@ void main() {
         remote.trafficSources.where((s) => s.kind == TrafficKind.market),
         isNotEmpty,
       );
-      expect(remote.hazards, hasLength(bundled.hazards.length));
     });
   });
 }

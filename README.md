@@ -42,14 +42,14 @@ in `lib/business_catalog.dart` and the scoring rules are in
 ## The tabs
 
 - **Map.** Shows the heatmap. The legend chips are Customer infra, Competitors
-  (same business type counts as a competitor), Available space and Hazards.
+  (same business type counts as a competitor), and Available space.
   Tapping a block gives its suitability rating, what the grid contains (nearby
   infra, competitors, available space), and buttons to **Save site**,
   **Compare this site** and **Available space**. Available space lists the
   nearby listings with the price, location, owner, contact, a picture, and Save
-  and Send inquiry buttons. The sliders button on the map opens **Scoring and
-  safety** (the old Model page): factor weights, which places count as customer
-  infrastructure, hazard screening and a how-to guide.
+  and Send inquiry buttons. The sliders button on the map opens **Scoring
+  settings** (the old Model page): factor weights, which places count as
+  customer infrastructure, and a how-to guide.
 - **Listings (storefronts only, for now).** Each available space is a
   storefront for lease. Its card has swipeable pictures, the exact address,
   rent, size and main features. **View details** opens the full page: pictures,
@@ -59,11 +59,10 @@ in `lib/business_catalog.dart` and the scoring rules are in
   Message tab (Space info) and the Saved tab (Saved listings).
 - **Compare.** Kept simple: a score card for each block (A, B, C; the best one
   is outlined), one bar per factor (foot traffic, low competition, space
-  availability; longer is better), any hazard warnings and a short **Decision
-  recommendation**. **See full comparison** opens the detailed table (nearby
-  infra, competitors, available space, hazards and more, with the best value in
-  each row highlighted). **Save analysis** saves the compared blocks to Saved
-  sites and **Add location** goes back to the map to pick another block. To
+  availability; longer is better), and a short **Decision recommendation**.
+  **See full comparison** opens the detailed table (nearby infra, competitors,
+  available space, and more, with the best value in each row highlighted).
+  **Add location** goes back to the map to pick another block. To
   compare, pick a candidate site, browse the map again, and tap Compare this
   site on one or two more. Top 3 picks fills it in one tap.
 - **Message.** Inquiries you sent to space owners (sent or unsent, with unsend,
@@ -87,27 +86,15 @@ in `lib/business_catalog.dart` and the scoring rules are in
   How much each counts depends on the business (for example construction sites
   count fully for hardware and housing clusters for a sari-sari store). Schools
   count by the product's student demand. You can switch kinds on or off under
-  Scoring and safety.
-- **Hazard screening.** Dumpsites, sewage plants or creeks, chemical or
-  industrial plants and flood-prone areas are checked against each block's
-  centre. Each business has two distances per hazard: a block closer than the
-  first is ruled out (hatched on the map, no score, never picked as the best
-  site), and one closer than the second gets a caution and 85% of its score.
-  The block sheet lists the hazards and their distances. The Hazards chip on the
-  map and the switch under Scoring and safety turn screening on and off. After
-  screening the best remaining block is still scored 100.
+  Scoring settings.
 - With a preferred barangay, its best block is the top pick, and blocks outside
   it stay dimmer and fade with distance. A barangay too small to contain a block
   falls back to its nearest blocks.
 - There is no Ranking tab. The map's best-site button (the target icon under the
-  zoom buttons) jumps to the highest-scoring block that is not ruled out.
+  zoom buttons) jumps to the highest-scoring block.
 
-The competitor, space-fit, student-demand, foot-traffic weights and hazard
-distances are prototype assumptions, not measured data or verified rules. The
-hazard distances and locations need to be checked with city zoning, the health
-office and flood maps (the DOH rule the mockup cites is 25 m from dumpsites,
-cesspools, lagoons, chemical or manufacturing plants and sewage plants for
-groceries and sari-sari stores). The weights and distances are in
+The competitor, space-fit, student-demand and foot-traffic weights are
+prototype assumptions, not measured data or verified rules. The weights are in
 `lib/site_context.dart`.
 
 The 24 bundled listings are made-up storefronts. Each has `address`, `owner`,
@@ -124,18 +111,17 @@ website listings of other types such as corner lots or stalls are left out, and
 the business types' space-type fit is switched off (`preferredLots` is empty).
 Set `storefrontOnly` to false and fill in `preferredLots` to bring them back.
 
-The map boundaries and sample school, business, lot, foot-traffic source
-(`trafficSources`) and hazard (`hazards`) records are bundled in
+The map boundaries and sample school, business, lot, and foot-traffic source
+(`trafficSources`) records are bundled in
 `assets/city_data.json`. When the website's `infrastructure` records are
 available, each record is classified from its OSM tags, amenity, subcategory or
 name (see `classifyInfrastructure`). A kind found there replaces the bundled
-sample points of that kind; kinds it has no records for keep the samples. OSM
-has no flood-prone areas, so those stay as samples until a real flood map is
-added. The point-of-interest records are prototype data, not
-verified city-office listings. The website's Firestore snapshot also carries the
+sample points of that kind; kinds it has no records for keep the samples. The
+point-of-interest records are prototype data, not verified city-office
+listings. The website's Firestore snapshot also carries the
 complete `osm_infrastructure` records and their optional grid mapping metadata.
 The app stores these records separately from its school, business, and lot
-collections and also uses them for the foot-traffic and hazard layers.
+collections and uses them for foot-traffic scoring.
 
 Run the app with `flutter run`. The demo sign-in is:
 

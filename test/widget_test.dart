@@ -92,7 +92,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Nothing to compare yet'), findsOneWidget);
-    expect(find.text('Save analysis'), findsOneWidget);
+    expect(find.text('Save analysis'), findsNothing);
     expect(find.text('Add location'), findsOneWidget);
 
     await tester.tap(find.text('Message').last);
@@ -110,7 +110,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Save changes'), findsOneWidget);
 
-    // Scoring and safety settings open from the map's sliders button.
+    // Scoring settings open from the map's sliders button.
     await tester.tap(find.text('Map').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

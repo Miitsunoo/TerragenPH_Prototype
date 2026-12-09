@@ -33,7 +33,7 @@ flowchart LR
     Bundled["Bundled assets<br/>map geometry and fallback sample data"]
     Load["CityData loader<br/>merge bundled + remote data"]
     Setup["Prototype sign-in<br/>business type, product, optional barangay"]
-    Score["Local site scoring<br/>TOPSIS, traffic sources, competition,<br/>lots and hazard screening"]
+    Score["Local site scoring<br/>TOPSIS, traffic sources, competition,<br/>and lots"]
     Tabs["Map · Compare · Model · Saved"]
     Local["On-device / session state<br/>saved sites persist locally;<br/>saved listings and inquiries are session-only"]
 
@@ -41,7 +41,7 @@ flowchart LR
     Snapshot -->|"read on app load"| Load
     Bundled --> Load
     Load --> Setup --> Score --> Tabs
-    Tabs <-->|"adjust weights, reach, traffic kinds, hazards"| Score
+    Tabs <-->|"adjust weights, reach and traffic kinds"| Score
     Tabs --> Local
   end
 ```
@@ -69,14 +69,14 @@ flowchart LR
 2. The prototype sign-in and account state are currently local to the app; they
    do not authenticate against the website's PHP sessions.
 3. The user chooses a business type, product/service, and optional preferred
-   barangay. These choices select business-specific foot-traffic sources,
-   competition assumptions, and hazard rules.
-4. The app classifies available OSM infrastructure into foot-traffic sources
-   or hazards. When remote records cover a kind, they replace that kind's
-   bundled sample points; otherwise the fallback samples remain.
+   barangay. These choices select business-specific foot-traffic sources and
+   competition assumptions.
+4. The app classifies available OSM infrastructure into foot-traffic sources.
+   When remote records cover a kind, they replace that kind's bundled sample
+   points; otherwise the fallback samples remain.
 5. `SiteScorer` calculates block scores locally using schools, weighted
-   competitors, open lots, selected traffic sources, and optional hazard
-   screening. The Map presents the heatmap and selected-block details.
+   competitors, open lots and selected traffic sources. The Map presents the
+   heatmap and selected-block details.
 6. Users can add up to three blocks to Compare, adjust scoring controls in
    Model, and save sites. The app does not fetch scores from the website API.
 

@@ -9,6 +9,21 @@ class InquiryService {
 
   static final _collection = FirebaseFirestore.instance.collection('inquiries');
 
+  static String describeWriteError(
+    FirebaseException error, {
+    required String action,
+  }) {
+    return switch (error.code) {
+      'permission-denied' =>
+        'Firebase rejected the request to $action. Check that the prototype Firestore rules are deployed to the configured Firebase project.',
+      'unavailable' || 'deadline-exceeded' =>
+        'Could not reach Firebase to $action. Check your connection and try again.',
+      'failed-precondition' =>
+        'Firestore is not ready to $action. Check the Firebase Firestore setup.',
+      _ => 'Could not $action (Firebase error ${error.code}).',
+    };
+  }
+
   /// Returns the new inquiry's Firestore document ID.
   /// [lotId] is the website listing ID (the listing's `id` in the snapshot).
   static Future<String> send({

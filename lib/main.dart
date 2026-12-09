@@ -1447,25 +1447,6 @@ class _AppHomePageState extends State<_AppHomePage> {
     _showMessage(context, message);
   }
 
-  /// Saves every block in the comparison to Saved sites.
-  void _saveComparison() {
-    final added = _compareIds
-        .where((id) => !_savedSites.containsKey(id))
-        .toList();
-    setState(() {
-      for (final id in added) {
-        _savedSites[id] = 0;
-      }
-    });
-    unawaited(_persistSavedSites());
-    _showMessage(
-      context,
-      added.isEmpty
-          ? 'These sites are already saved.'
-          : 'Saved ${added.length} site${added.length == 1 ? '' : 's'}. Find them in Saved.',
-    );
-  }
-
   /// Back to the map to pick another block for the comparison.
   void _addComparisonLocation() {
     setState(() => _tabIndex = 0);
@@ -1660,12 +1641,16 @@ class _AppHomePageState extends State<_AppHomePage> {
       return null;
     } on FirebaseException catch (error) {
       final action = sent ? 'send' : 'withdraw';
-      return switch (error.code) {
-        'permission-denied' => 'The owner portal denied permission to $action this inquiry.',
-        'unavailable' => 'The owner portal is unreachable. Check your connection and retry.',
-        _ => 'Could not $action this inquiry (${error.code}).',
-      };
-    } catch (_) {
+      debugPrint(
+        'Inquiry $action failed: Firebase ${error.code}: ${error.message ?? ''}',
+      );
+      return InquiryService.describeWriteError(
+        error,
+        action: '$action the inquiry',
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Unexpected inquiry error: $error');
+      debugPrintStack(stackTrace: stackTrace);
       return sent ? 'Could not send the inquiry. Please try again.' :
           'Could not withdraw the inquiry. It may already have been delivered.';
     } finally {
@@ -1789,7 +1774,6 @@ class _AppHomePageState extends State<_AppHomePage> {
         onTopPicks: _compareTopPicks,
         onSavedSites: _compareSavedSites,
         onShowOnMap: _selectSite,
-        onSaveAnalysis: _saveComparison,
         onAddLocation: _addComparisonLocation,
       ),
       _MessagePage(
@@ -2687,27 +2671,6 @@ class _CityMapPainter extends CustomPainter {
                       : 0.74 * (0.4 + 0.6 * cell.fit),
                 ),
         );
-        final blockScore = isAlternative ? cell.openScore : cell.score;
-        final scoreLabel = TextPainter(
-          text: TextSpan(
-            text: '$blockScore',
-            style: const TextStyle(
-              color: Color(0xFF173B2D),
-              fontSize: 6.5,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-        )..layout(maxWidth: gridCellSize - 2);
-        scoreLabel.paint(
-          canvas,
-          Offset(
-            cell.x * gridCellSize + 1 + (gridCellSize - 2 - scoreLabel.width) / 2,
-            cell.y * gridCellSize + 1 + (gridCellSize - 2 - scoreLabel.height) / 2,
-          ),
-        );
         if (isAlternative) {
           canvas.drawRRect(
             cellRect,
@@ -3361,7 +3324,6 @@ class _ComparePage extends StatelessWidget {
     required this.onTopPicks,
     required this.onSavedSites,
     required this.onShowOnMap,
-    required this.onSaveAnalysis,
     required this.onAddLocation,
   });
 
@@ -3375,9 +3337,6 @@ class _ComparePage extends StatelessWidget {
   final VoidCallback onTopPicks;
   final VoidCallback onSavedSites;
   final ValueChanged<String> onShowOnMap;
-
-  /// Saves every compared block to Saved sites.
-  final VoidCallback onSaveAnalysis;
 
   /// Goes back to the map to pick another block to compare.
   final VoidCallback onAddLocation;
@@ -3869,25 +3828,6 @@ class _ComparePage extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                flex: 11,
-                child: FilledButton(
-                  onPressed: count == 0 ? null : onSaveAnalysis,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: forest,
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  child: const Text(
-                    'Save analysis',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 10,
                 child: OutlinedButton.icon(
                   onPressed: onAddLocation,
                   icon: const Icon(Icons.add_rounded, size: 20),
@@ -6238,11 +6178,26 @@ class _InquiryChatPageState extends State<_InquiryChatPage> {
         ),
       );
       _controller.clear();
-    } catch (_) {
+    } on FirebaseException catch (error) {
+      debugPrint(
+        'Inquiry message send failed: Firebase ${error.code}: ${error.message ?? ''}',
+      );
       if (mounted) {
         _showMessage(
           context,
-          'Message not sent. Check your connection and try again.',
+          InquiryService.describeWriteError(
+            error,
+            action: 'send your message',
+          ),
+        );
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Unexpected inquiry message error: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        _showMessage(
+          context,
+          'Message not sent because of an unexpected app error. Please try again.',
         );
       }
     } finally {

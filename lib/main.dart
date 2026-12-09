@@ -854,22 +854,13 @@ class _AuthPageState extends State<_AuthPage> {
                   Text(
                     _creatingAccount
                         ? 'Start finding your\nnext best location.'
-                        : 'Find the corner\nworth opening on.',
+                        : 'Find your ideal\nbusiness location.',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 34,
                       height: 1.05,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -1,
-                    ),
-                  ),
-                  const SizedBox(height: 9),
-                  Text(
-                    'See where your business is most likely to do well in Valenzuela, scored block by block.',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.74),
-                      height: 1.45,
-                      fontSize: 14,
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -897,8 +888,11 @@ class _AuthPageState extends State<_AuthPage> {
                           const SizedBox(height: 12),
                           _AuthField(
                             controller: _phoneController,
-                            hint: 'Mobile number (optional)',
+                            hint: 'Mobile number',
                             keyboardType: TextInputType.phone,
+                            validator: (value) => (value ?? '').trim().isEmpty
+                                ? 'Enter your mobile number.'
+                                : null,
                           ),
                         ],
                         const SizedBox(height: 12),
@@ -1049,7 +1043,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Prototype: no email is sent. Enter your account email and choose a new password.',
+              'Enter your account email and choose a new password.',
               style: TextStyle(color: mute, fontSize: 12.5, height: 1.4),
             ),
             const SizedBox(height: 12),
@@ -1527,10 +1521,10 @@ class _AppHomePageState extends State<_AppHomePage> {
       MaterialPageRoute(
         builder: (context) => StatefulBuilder(
           builder: (context, setRoute) {
-            // The handlers update this screen's state; the page refreshes too.
             void then(VoidCallback action) {
               action();
               setRoute(() {});
+              setState(() {});
             }
 
             return Scaffold(
@@ -1540,37 +1534,85 @@ class _AppHomePageState extends State<_AppHomePage> {
                   icon: const Icon(Icons.arrow_back_rounded),
                   tooltip: 'Back',
                 ),
-                title: const Text('Scoring and safety'),
+                title: const Text('Map Settings & Legends'),
               ),
-              body: _ModelPage(
-                profile: _profile,
-                result: _result,
-                useEntropy: _useEntropy,
-                customWeights: _customWeights,
-                schoolRadius: _schoolRadius,
-                hazardScreening: _hazardScreening,
-                sources: _sources,
-                onHazardScreeningChanged: (value) =>
-                    then(() => _setHazardScreening(value)),
-                onSourceToggled: (kind) => then(() => _toggleSource(kind)),
-                openExplanation: _openExplanation,
-                onModeChanged: (value) => then(() {
-                  setState(() => _useEntropy = value);
-                  _recalculate();
-                }),
-                onWeightChanged: (index, value) => then(() {
-                  setState(() => _customWeights[index] = value);
-                  _recalculate();
-                }),
-                onRadiusChanged: (value) => then(() {
-                  setState(() => _schoolRadius = value);
-                  _recalculate();
-                }),
-                onExplanationChanged: (index) => then(() {
-                  setState(() {
-                    _openExplanation = _openExplanation == index ? -1 : index;
-                  });
-                }),
+              body: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+                children: [
+                  const _PageHeading(
+                    title: 'Map Layer Controls',
+                    subtitle: 'Toggle map layers and overlays on or off.',
+                  ),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        SwitchListTile(
+                          value: _layers['heatmap'] ?? true,
+                          onChanged: (value) => then(() {
+                            _layers['heatmap'] = value;
+                          }),
+                          activeThumbColor: forest,
+                          title: const Text(
+                            'Heatmap Grid',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        SwitchListTile(
+                          value: _layers['traffic'] ?? true,
+                          onChanged: (value) => then(() {
+                            _layers['traffic'] = value;
+                            _layers['schools'] = value;
+                          }),
+                          activeThumbColor: forest,
+                          title: const Text(
+                            'Customer Infrastructure',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        SwitchListTile(
+                          value: _layers['businesses'] ?? true,
+                          onChanged: (value) => then(() {
+                            _layers['businesses'] = value;
+                          }),
+                          activeThumbColor: forest,
+                          title: const Text(
+                            'Competitors',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        SwitchListTile(
+                          value: _layers['lots'] ?? true,
+                          onChanged: (value) => then(() {
+                            _layers['lots'] = value;
+                          }),
+                          activeThumbColor: forest,
+                          title: const Text(
+                            'Available Spaces',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const Divider(height: 1),
+                        SwitchListTile(
+                          value: _hazardScreening,
+                          onChanged: (value) => then(() {
+                            _setHazardScreening(value);
+                          }),
+                          activeThumbColor: forest,
+                          title: const Text(
+                            'Hazards & Safety Screening',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const _LegendsPage(),
+                ],
               ),
             );
           },
@@ -1806,35 +1848,12 @@ class _AppHomePageState extends State<_AppHomePage> {
           });
         },
       ),
-      _AccountPage(
-        embedded: true,
-        resident: widget.resident,
-        savedCount: _savedSites.length,
-        notificationsEnabled: _notificationsEnabled,
-        onResidentChanged: () => setState(() {}),
-        onNotificationsChanged: (value) {
-          setState(() => _notificationsEnabled = value);
-        },
-        onSignOut: widget.onSignOut,
-        onDeleteAccount: () {
-          setState(() {
-            _savedSites.clear();
-            _savedListings.clear();
-            _inquiries.clear();
-            _inquiryDocs.clear();
-            _compareIds.clear();
-          });
-          unawaited(_persistSavedSites());
-          widget.onSignOut();
-        },
-      ),
     ];
     const destinations = <(IconData, IconData, String)>[
       (Icons.map_outlined, Icons.map_rounded, 'Map'),
       (Icons.view_column_outlined, Icons.view_column_rounded, 'Compare'),
       (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Message'),
       (Icons.bookmark_border_rounded, Icons.bookmark_rounded, 'Saved'),
-      (Icons.person_outline_rounded, Icons.person_rounded, 'Profile'),
     ];
 
     return Scaffold(
@@ -1845,20 +1864,9 @@ class _AppHomePageState extends State<_AppHomePage> {
             const _BrandMark(size: 30),
             const SizedBox(width: 9),
             const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('TerraGenPH'),
-                  Text(
-                    'Valenzuela City · 33 barangays',
-                    style: TextStyle(
-                      color: mute,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
+              child: Text(
+                'TerraGenPH',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
           ],
@@ -1867,18 +1875,43 @@ class _AppHomePageState extends State<_AppHomePage> {
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: InkWell(
-              onTap: () => setState(() => _tabIndex = 4),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) => _AccountPage(
+                      embedded: false,
+                      resident: widget.resident,
+                      savedCount: _savedSites.length,
+                      notificationsEnabled: _notificationsEnabled,
+                      onResidentChanged: () => setState(() {}),
+                      onNotificationsChanged: (value) {
+                        setState(() => _notificationsEnabled = value);
+                      },
+                      onSignOut: () {
+                        Navigator.of(context).pop();
+                        widget.onSignOut();
+                      },
+                      onDeleteAccount: () {
+                        Navigator.of(context).pop();
+                        setState(() {
+                          _savedSites.clear();
+                          _savedListings.clear();
+                          _inquiries.clear();
+                          _inquiryDocs.clear();
+                          _compareIds.clear();
+                        });
+                        unawaited(_persistSavedSites());
+                        widget.onSignOut();
+                      },
+                    ),
+                  ),
+                );
+              },
               borderRadius: BorderRadius.circular(24),
-              child: CircleAvatar(
+              child: const CircleAvatar(
                 radius: 18,
                 backgroundColor: moss,
-                foregroundColor: Colors.white,
-                child: Text(
-                  widget.resident.name.isEmpty
-                      ? 'M'
-                      : widget.resident.name[0].toUpperCase(),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
+                child: Icon(Icons.person_outline_rounded, size: 20, color: Colors.white),
               ),
             ),
           ),
@@ -2020,6 +2053,27 @@ class _MapPageState extends State<_MapPage> {
   Size _viewport = Size.zero;
   String? _lastSelected;
   CommercialLot? _centeredLot;
+  bool _expandSelectedSheet = false;
+
+  List<NearbyPlace> _getNearbyPlacesForCell(CityData city, SiteCell cell) {
+    final center = Offset(cell.x + 0.5, cell.y + 0.5);
+    final places = <NearbyPlace>[
+      for (final school in city.schools)
+        NearbyPlace(
+          name: AreaInfo.cleanName(school.name),
+          category: 'School',
+          meters: (math.sqrt(math.pow(center.dx - school.location.dx, 2) + math.pow(center.dy - school.location.dy, 2)) * metersPerCell).round(),
+        ),
+      for (final source in city.trafficSources)
+        if (AreaInfo.categoryByKind[source.kind] != null)
+          NearbyPlace(
+            name: AreaInfo.cleanName(source.name),
+            category: AreaInfo.categoryByKind[source.kind]!,
+            meters: (math.sqrt(math.pow(center.dx - source.location.dx, 2) + math.pow(center.dy - source.location.dy, 2)) * metersPerCell).round(),
+          ),
+    ]..sort((a, b) => a.meters.compareTo(b.meters));
+    return places;
+  }
 
   @override
   void didUpdateWidget(covariant _MapPage oldWidget) {
@@ -2265,61 +2319,9 @@ class _MapPageState extends State<_MapPage> {
                 onEdit: widget.onEditProfile,
               ),
             ),
-            Positioned(
-              top: 62,
-              left: 12,
-              right: 12,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _LayerChip(
-                      label: 'Heatmap',
-                      selected: widget.layers['heatmap'] ?? true,
-                      markerColor: forest,
-                      onTap: () => widget.onLayerChanged('heatmap'),
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Customer infra',
-                      selected: widget.layers['traffic']!,
-                      markerColor: const Color(0xFFC97A1C),
-                      onTap: () {
-                        // Schools and other places that bring customers.
-                        widget.onLayerChanged('schools');
-                        widget.onLayerChanged('traffic');
-                      },
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Competitors',
-                      selected: widget.layers['businesses']!,
-                      markerColor: Colors.white,
-                      outlined: true,
-                      onTap: () => widget.onLayerChanged('businesses'),
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Available space',
-                      selected: widget.layers['lots']!,
-                      markerColor: lime,
-                      outlined: true,
-                      onTap: () => widget.onLayerChanged('lots'),
-                    ),
-                    const SizedBox(width: 7),
-                    _LayerChip(
-                      label: 'Hazards',
-                      selected: widget.hazardScreening,
-                      markerColor: const Color(0xFFB3382C),
-                      onTap: widget.onToggleHazards,
-                    ),
-                  ],
-                ),
-              ),
-            ),
             if (isCategoryActive)
               Positioned(
-                top: 102,
+                top: 62,
                 left: 12,
                 right: 70,
                 child: Container(
@@ -2420,13 +2422,20 @@ class _MapPageState extends State<_MapPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 38,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 11),
-                        decoration: BoxDecoration(
-                          color: line,
-                          borderRadius: BorderRadius.circular(3),
+                      GestureDetector(
+                        onTap: () => setState(() => _expandSelectedSheet = !_expandSelectedSheet),
+                        child: Container(
+                          width: 48,
+                          height: 16,
+                          alignment: Alignment.center,
+                          child: Container(
+                            width: 38,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: line,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
                         ),
                       ),
                       Row(
@@ -2512,6 +2521,34 @@ class _MapPageState extends State<_MapPage> {
                       if (findings.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         _SafetyNote(assessment: selected.safety),
+                      ],
+                      if (_expandSelectedSheet) ...[
+                        const SizedBox(height: 12),
+                        const Divider(height: 1),
+                        const SizedBox(height: 10),
+                        const Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Complete nearby infrastructure & details',
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 200,
+                          child: SingleChildScrollView(
+                            child: _NearbyList(
+                              places: _getNearbyPlacesForCell(widget.city, selected),
+                              expanded: true,
+                              onToggle: () {},
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextButton(
+                          onPressed: () => setState(() => _expandSelectedSheet = false),
+                          child: const Text('Collapse details'),
+                        ),
                       ],
                       const SizedBox(height: 12),
                       for (var index = 0; index < 3; index++)
@@ -2735,7 +2772,7 @@ class _CityMapPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.1,
       );
-      _paintGlyph(canvas, source.kind.glyph, source.location, 5.6);
+      _paintIcon(canvas, _iconForTrafficKind(source.kind), source.location, 6.0, Colors.white);
     }
     if (layers['schools'] ?? false) {
       for (final school in city.schools) {
@@ -2756,6 +2793,7 @@ class _CityMapPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.6,
         );
+        _paintIcon(canvas, Icons.school_rounded, school.location, 6.5, Colors.white);
       }
     }
     if (layers['businesses'] ?? false) {
@@ -2933,6 +2971,38 @@ class _CityMapPainter extends CustomPainter {
     )..layout();
     text.paint(canvas, center - Offset(text.width / 2, text.height / 2));
   }
+
+  void _paintIcon(Canvas canvas, IconData icon, Offset center, double size, Color color) {
+    final text = TextPainter(
+      text: TextSpan(
+        text: String.fromCharCode(icon.codePoint),
+        style: TextStyle(
+          inherit: false,
+          fontFamily: icon.fontFamily,
+          package: icon.fontPackage,
+          fontSize: size,
+          color: color,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    text.paint(canvas, center - Offset(text.width / 2, text.height / 2));
+  }
+
+  IconData _iconForTrafficKind(TrafficKind kind) => switch (kind) {
+        TrafficKind.school => Icons.school_rounded,
+        TrafficKind.terminal => Icons.directions_bus_rounded,
+        TrafficKind.health => Icons.local_hospital_rounded,
+        TrafficKind.market => Icons.storefront_rounded,
+        TrafficKind.mall => Icons.shopping_cart_rounded,
+        TrafficKind.park => Icons.park_rounded,
+        TrafficKind.church => Icons.church_rounded,
+        TrafficKind.govt => Icons.account_balance_rounded,
+        TrafficKind.office => Icons.business_rounded,
+        TrafficKind.factory => Icons.factory_rounded,
+        TrafficKind.home => Icons.home_rounded,
+        _ => Icons.place_rounded,
+      };
 
   Path _ringPath(List<Offset> ring) {
     final path = Path();
@@ -3366,377 +3436,52 @@ class _ListHeading extends StatelessWidget {
   }
 }
 
-class _ModelPage extends StatelessWidget {
-  const _ModelPage({
-    required this.profile,
-    required this.result,
-    required this.useEntropy,
-    required this.customWeights,
-    required this.schoolRadius,
-    required this.hazardScreening,
-    required this.sources,
-    required this.onHazardScreeningChanged,
-    required this.onSourceToggled,
-    required this.openExplanation,
-    required this.onModeChanged,
-    required this.onWeightChanged,
-    required this.onRadiusChanged,
-    required this.onExplanationChanged,
-  });
-
-  final BusinessProfile profile;
-  final ScoringResult result;
-  final bool useEntropy;
-  final List<double> customWeights;
-  final double schoolRadius;
-  final bool hazardScreening;
-  final Set<TrafficKind>? sources;
-  final ValueChanged<bool> onHazardScreeningChanged;
-  final ValueChanged<TrafficKind> onSourceToggled;
-  final int openExplanation;
-  final ValueChanged<bool> onModeChanged;
-  final void Function(int, double) onWeightChanged;
-  final ValueChanged<double> onRadiusChanged;
-  final ValueChanged<int> onExplanationChanged;
+class _LegendsPage extends StatelessWidget {
+  const _LegendsPage();
 
   @override
   Widget build(BuildContext context) {
-    const names = [
-      'Foot traffic',
-      'Competition density',
-      'Lot availability',
-    ];
-    const explanations = [
-      (
-        'Grid the city',
-        'Valenzuela is split into blocks about 500 m wide. Each block counts nearby foot-traffic sources (schools, markets, factories, churches, terminals and more), competing stores and open lots.',
-      ),
-      (
-        'Weigh the factors',
-        'Shannon entropy measures how much each factor tells blocks apart, then turns that into weights.',
-      ),
-      (
-        'Rank with TOPSIS',
-        'Each block is compared with an ideal site (near places that bring customers, few rivals, many lots) and a worst one. Closer to ideal means a higher score.',
-      ),
-      (
-        'Screen for safety',
-        'Blocks too close to a dumpsite, sewage plant, chemical plant or flood-prone area are hatched on the map and never picked as the best site or in Top 3 picks. Blocks a little further away get a caution and a lower score. The safe distance depends on the business.',
-      ),
-    ];
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
-      children: [
-        const _PageHeading(
-          title: 'How scores work',
-          subtitle: 'Every block is scored on three factors, then checked for hazards. Choose how much each factor matters.',
-        ),
-        _SegmentSelector(
-          labels: const ['Auto (Entropy)', 'My priorities'],
-          selectedIndex: useEntropy ? 0 : 1,
-          onSelected: (index) => onModeChanged(index == 0),
-        ),
-        const SizedBox(height: 12),
-        _InfoCard(
-          title: 'Factor weights',
-          child: Column(
-            children: [
-              for (var index = 0; index < names.length; index++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 13),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text(names[index])),
-                          Text(
-                            '${(result.weights[index] * 100).round()}%',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (useEntropy)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: LinearProgressIndicator(
-                            value: result.weights[index],
-                            minHeight: 8,
-                            color: moss,
-                            backgroundColor: mist,
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                        )
-                      else
-                        Slider(
-                          value: customWeights[index],
-                          min: 5,
-                          max: 90,
-                          divisions: 17,
-                          activeColor: forest,
-                          onChanged: (value) => onWeightChanged(index, value),
-                        ),
-                    ],
-                  ),
-                ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  useEntropy
-                      ? 'Shannon entropy gives more weight to factors that vary most across the city.'
-                      : 'Adjust your priorities. Weights are rebalanced to total 100%.',
-                  style: const TextStyle(
-                    color: mute,
-                    fontSize: 12,
-                    height: 1.45,
-                  ),
-                ),
-              ),
-            ],
-          ),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+      children: const [
+        _PageHeading(
+          title: 'Map legends & guide',
+          subtitle:
+              'Understand the layers, colors, and markers shown on the Valenzuela City map.',
         ),
         _InfoCard(
-          title: 'Tuned for your business',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ProfileFact(label: 'Business', value: profile.type.label),
-              _ProfileFact(
-                label: 'Items sold',
-                value: profile.products.isEmpty
-                    ? 'None chosen'
-                    : profile.products.join(', '),
-              ),
-              _ProfileFact(
-                label: 'Competitors counted',
-                value: profile.competitorSummary,
-              ),
-              _ProfileFact(
-                label: 'Student demand',
-                value:
-                    '${profile.studentDemandLabel} (schools count at ${(profile.schoolSourceWeight * 100).round()}%)',
-              ),
-              _ProfileFact(
-                label: 'Foot traffic from',
-                value: profile.trafficSummary,
-              ),
-              _ProfileFact(
-                label: 'Best-fit spaces',
-                value: profile.type.preferredLots.isEmpty
-                    ? 'All space types'
-                    : profile.type.preferredLots.join(', '),
-              ),
-              _ProfileFact(
-                label: 'Location focus',
-                value: profile.hasLocation
-                    ? '${profile.barangay}: its best block scores 100. Other areas are dimmer on the map, but still scored'
-                    : 'None, whole city',
-              ),
-              const Text(
-                'On the map, dark diamonds are direct competitors and white ones compete less.',
-                style: TextStyle(color: mute, fontSize: 12, height: 1.45),
-              ),
-            ],
-          ),
-        ),
-        _InfoCard(
-          title: 'Foot-traffic sources',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 7,
-                runSpacing: 6,
-                children: [
-                  for (final kind in profile.trafficKinds)
-                    FilterChip(
-                      avatar: CircleAvatar(
-                        backgroundColor: Color(kind.colorValue),
-                        child: Text(
-                          kind.glyph,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      label: Text(
-                        '${_capitalizeFirst(kind.plural)} '
-                        '${(profile.trafficWeight(kind) * 100).round()}%',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      selected: sources?.contains(kind) ?? true,
-                      onSelected: (_) => onSourceToggled(kind),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Choose which places bring customers to this business. The percentage is how strongly each one counts. Changing this updates the map and scores.',
-                style: TextStyle(color: mute, fontSize: 12, height: 1.45),
-              ),
-            ],
-          ),
-        ),
-        _InfoCard(
-          title: 'Hazard screening',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Hide blocks near places that are unsafe or unclean for this business.',
-                      style: TextStyle(color: mute, fontSize: 12.5, height: 1.4),
-                    ),
-                  ),
-                  Switch(
-                    value: hazardScreening,
-                    activeThumbColor: forest,
-                    onChanged: onHazardScreeningChanged,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              for (final kind in profile.hazardKinds)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        margin: const EdgeInsets.only(top: 3, right: 9),
-                        decoration: BoxDecoration(
-                          color: Color(kind.colorValue),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: kind.label,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              TextSpan(
-                                text:
-                                    '\n${_hazardRuleText(profile.hazardRules[kind]!)}',
-                                style: const TextStyle(color: mute),
-                              ),
-                            ],
-                          ),
-                          style: const TextStyle(fontSize: 12.5, height: 1.35),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (hazardScreening)
-                Text(
-                  '${result.unsuitableCount} of ${result.cells.length} blocks are ruled out for this business.',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                ),
-              const SizedBox(height: 8),
-              const Text(
-                'Needs verification. DOH rules do not allow groceries and sari-sari stores within 25 m of dumpsites, cesspools, lagoons, chemical or manufacturing plants and sewage plants. The longer distances and the hazard locations shown here are samples. They still need to be checked with city zoning, the health office and flood maps.',
-                style: TextStyle(color: mute, fontSize: 12, height: 1.45),
-              ),
-            ],
-          ),
-        ),
-        _InfoCard(
-          title: 'School reach',
-          trailing: '${schoolRadius.round()} m',
-          child: Column(
-            children: [
-              Slider(
-                value: schoolRadius,
-                min: 250,
-                max: 1000,
-                divisions: 6,
-                activeColor: forest,
-                onChanged: onRadiusChanged,
-              ),
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'How far from a school, market or other foot-traffic source a block still counts as nearby.',
-                  style: TextStyle(color: mute, fontSize: 12),
-                ),
-              ),
-            ],
-          ),
-        ),
-        _InfoCard(
-          title: 'How to use',
-          child: Column(
-            children: [
-              for (final step in const <(String, String)>[
-        ('Choose your business', 'Tap the bar at the top of the map. Pick your business, the items you sell and, if you like, a preferred barangay.'),
-        ('Read the map', 'Red means a higher score and blue means a lower score. Tap any block to see its score, nearby infrastructure, competitors and available space.'),
-        ('Check safety', 'Tap Hazards on the map to hide or show blocks that are too close to hazards. A block with a caution note is allowed, but look at it closely first.'),
-        ('Compare sites', 'Tap Compare on a block. Add up to 3, then open the Compare tab to see them side by side.'),
-        ('Find a space', 'Tap Available space on a block to see listings nearby with their price, owner, contact and picture. Save a listing or send an inquiry.'),
-        ('Save and follow up', 'Tap Save on blocks and listings you like and find them in the Saved tab. Inquiries and space details are in the Message tab.'),
-        ('Adjust the scoring', 'Tap the sliders button on the map to change how factors are weighed, which places count as customer infrastructure and the hazard safety distances.'),
-              ])
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: 10),
-                  shape: const Border(),
-                  collapsedShape: const Border(),
-                  title: Text(
-                    step.$1,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        step.$2,
-                        style: const TextStyle(
-                          color: mute,
-                          fontSize: 12.5,
-                          height: 1.45,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-        const _InfoCard(
-          title: 'Map data',
+          title: 'Heatmap',
           child: Text(
-            'Barangay outlines represent Valenzuela City. Schools, other foot-traffic sources, hazards, competing stores and available spaces are sample points for this prototype and should be replaced with verified city records. Hazards from the website\'s infrastructure data replace the samples of the same kind when available.',
-            style: TextStyle(color: mute, fontSize: 13, height: 1.5),
+            'The colored grid blocks across the city represent site suitability scores. Red/orange indicates high suitability, while blue/green indicates lower suitability.',
+            style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
           ),
         ),
         _InfoCard(
-          title: 'The method',
-          child: Column(
-            children: [
-              for (var index = 0; index < explanations.length; index++)
-                _ExplanationRow(
-                  title: explanations[index].$1,
-                  description: explanations[index].$2,
-                  expanded: openExplanation == index,
-                  onTap: () => onExplanationChanged(index),
-                ),
-            ],
+          title: 'Customer infrastructure',
+          child: Text(
+            'Points of interest that bring customer foot traffic, such as schools, transport terminals, markets, malls, churches, and parks.',
+            style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
+          ),
+        ),
+        _InfoCard(
+          title: 'Competitors',
+          child: Text(
+            'Existing businesses in the city. Dark markers highlight direct competitors matching your product offerings, while white markers represent indirect competitors.',
+            style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
+          ),
+        ),
+        _InfoCard(
+          title: 'Available space',
+          child: Text(
+            'Commercial lots, storefronts, and spaces currently available for lease. Tap any space pin to view leasing details and contact the owner.',
+            style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
+          ),
+        ),
+        _InfoCard(
+          title: 'Hazards',
+          child: Text(
+            'Environmental risks such as dumpsites, chemical plants, sewage facilities, and flood-prone zones. Safety buffers and hatched warning zones screen out unsuitable locations.',
+            style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
           ),
         ),
       ],
@@ -3956,7 +3701,7 @@ class _ComparePage extends StatelessWidget {
   /// block in a factor gets the dark bar; longer is always better.
   Widget _factorBars(List<SiteCell> cells, List<CompareRow> rows) {
     const factors = [
-      ('Foot traffic', 'Foot traffic'),
+      ('Customer generated infrastructure', 'Customer generated infrastructure'),
       ('Low competition', 'Low competition'),
       ('Lot availability', 'Space availability'),
     ];
@@ -4611,7 +4356,7 @@ class _MessagePageState extends State<_MessagePage> {
         _EmptyState(
           title: 'No messages yet',
           message:
-              'Open Available space on a block and send an inquiry to the owner.',
+              'Select an available space and send an inquiry to the owner.',
         ),
       ];
     } else if (_tab == 0) {
@@ -5353,14 +5098,14 @@ class _SavedPageState extends State<_SavedPage> {
   Widget _siteCard(SiteCell cell) {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            InkWell(
-              onTap: () => widget.onSelect(cell.id),
-              borderRadius: BorderRadius.circular(13),
-              child: Container(
+      child: InkWell(
+        onTap: () => widget.onSelect(cell.id),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Container(
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
@@ -5378,53 +5123,33 @@ class _SavedPageState extends State<_SavedPage> {
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Near ${cell.zone}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Near ${cell.zone}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Block ${cell.blockName}',
-                    style: const TextStyle(color: mute, fontSize: 12),
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      for (var star = 1; star <= 5; star++)
-                        IconButton(
-                          constraints: const BoxConstraints(
-                            minWidth: 27,
-                            minHeight: 30,
-                          ),
-                          padding: EdgeInsets.zero,
-                          onPressed: () => widget.onRate(cell.id, star),
-                          icon: Icon(
-                            Icons.star_rounded,
-                            size: 20,
-                            color: (widget.savedSites[cell.id] ?? 0) >= star
-                                ? const Color(0xFFE9A92B)
-                                : const Color(0xFFCFD9CA),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Tap to view location details',
+                      style: TextStyle(color: mute, fontSize: 12),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Remove saved site',
-              onPressed: () => widget.onRemove(cell.id),
-              icon: const Icon(Icons.delete_outline_rounded, color: mute),
-            ),
-          ],
+              IconButton(
+                tooltip: 'Remove saved site',
+                onPressed: () => widget.onRemove(cell.id),
+                icon: const Icon(Icons.delete_outline_rounded, color: mute),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -6020,10 +5745,6 @@ class _AccountPageState extends State<_AccountPage> {
                       widget.resident.email,
                       style: const TextStyle(color: mute, fontSize: 13),
                     ),
-                    Text(
-                      '${widget.savedCount} saved site${widget.savedCount == 1 ? '' : 's'}',
-                      style: const TextStyle(color: mute, fontSize: 13),
-                    ),
                   ],
                 ),
               ),
@@ -6076,23 +5797,6 @@ class _AccountPageState extends State<_AccountPage> {
                   ),
                 ),
               ],
-            ),
-          ),
-          Card(
-            margin: const EdgeInsets.only(top: 12),
-            child: SwitchListTile(
-              value: widget.notificationsEnabled,
-              onChanged: widget.onNotificationsChanged,
-              activeThumbColor: forest,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 15),
-              title: const Text(
-                'New lot alerts',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: const Text(
-                'Alerts for new spaces near your saved sites.',
-                style: TextStyle(fontSize: 12, color: mute),
-              ),
             ),
           ),
           const SizedBox(height: 12),

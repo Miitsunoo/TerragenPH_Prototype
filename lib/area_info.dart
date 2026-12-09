@@ -64,7 +64,7 @@ class AreaInfo {
     return (sum / ratings.length * 10).round() / 10;
   }
 
-  static const _categoryByKind = <TrafficKind, String>{
+  static const categoryByKind = <TrafficKind, String>{
     TrafficKind.health: 'Hospital or clinic',
     TrafficKind.market: 'Market',
     TrafficKind.mall: 'Mall or supermarket',
@@ -85,15 +85,15 @@ class AreaInfo {
     final places = <NearbyPlace>[
       for (final school in city.schools)
         NearbyPlace(
-          name: _cleanName(school.name),
+          name: cleanName(school.name),
           category: 'School',
           meters: _metersBetween(lot, school),
         ),
       for (final source in city.trafficSources)
-        if (_categoryByKind[source.kind] != null)
+        if (categoryByKind[source.kind] != null)
           NearbyPlace(
-            name: _cleanName(source.name),
-            category: _categoryByKind[source.kind]!,
+            name: cleanName(source.name),
+            category: categoryByKind[source.kind]!,
             meters: _metersBetween(lot, source),
           ),
     ]..sort((a, b) => a.meters.compareTo(b.meters));
@@ -101,7 +101,7 @@ class AreaInfo {
   }
 
   /// The bundled sample names end in " (sample)" or start with "Sample".
-  static String _cleanName(String name) => name
+  static String cleanName(String name) => name
       .replaceAll(RegExp(r'\s*\(sample\)\s*$', caseSensitive: false), '')
       .trim();
 

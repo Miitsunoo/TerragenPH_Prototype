@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1534,7 +1535,7 @@ class _AppHomePageState extends State<_AppHomePage> {
                   icon: const Icon(Icons.arrow_back_rounded),
                   tooltip: 'Back',
                 ),
-                title: const Text('Map Settings & Legends'),
+                title: const Text('Map Settings'),
               ),
               body: ListView(
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
@@ -1610,8 +1611,6 @@ class _AppHomePageState extends State<_AppHomePage> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  const _LegendsPage(),
                 ],
               ),
             );
@@ -1629,15 +1628,14 @@ class _AppHomePageState extends State<_AppHomePage> {
 
   /// Sends (or withdraws) an inquiry. It goes to the website through Firestore
   /// and shows up in the space owner's portal.
-  Future<void> _setInquiry(int index, bool sent) async {
-    if (_inquiryBusy.contains(index)) return;
+  Future<String?> _setInquiry(int index, bool sent) async {
+    if (_inquiryBusy.contains(index)) return 'An inquiry update is already in progress.';
     final lots = widget.city.lots;
-    if (index < 0 || index >= lots.length) return;
+    if (index < 0 || index >= lots.length) return 'This listing is no longer available.';
     final lot = lots[index];
     final lotId = int.tryParse(lot.id);
     if (lotId == null) {
-      _showMessage(context, 'This listing cannot receive inquiries yet.');
-      return;
+      return 'This listing has no linked owner portal ID and cannot receive inquiries yet.';
     }
     _inquiryBusy.add(index);
     try {
@@ -1672,21 +1670,23 @@ class _AppHomePageState extends State<_AppHomePage> {
         if (docId != null) _pendingChat.remove(docId);
         unawaited(_persistInquiries());
       }
-      if (!mounted) return;
+      if (!mounted) return null;
       setState(() => _inquiries[index] = sent);
       _showMessage(
         context,
         sent ? 'Inquiry sent to ${lot.owner}.' : 'Inquiry unsent.',
       );
+      return null;
+    } on FirebaseException catch (error) {
+      final action = sent ? 'send' : 'withdraw';
+      return switch (error.code) {
+        'permission-denied' => 'The owner portal denied permission to $action this inquiry.',
+        'unavailable' => 'The owner portal is unreachable. Check your connection and retry.',
+        _ => 'Could not $action this inquiry (${error.code}).',
+      };
     } catch (_) {
-      if (!mounted) return;
-      _showMessage(
-        context,
-        sent
-            ? 'Could not send the inquiry. Check your connection and try again.'
-            : 'This inquiry was already delivered to the owner, so it '
-                  'cannot be unsent.',
-      );
+      return sent ? 'Could not send the inquiry. Please try again.' :
+          'Could not withdraw the inquiry. It may already have been delivered.';
     } finally {
       _inquiryBusy.remove(index);
     }
@@ -1730,8 +1730,9 @@ class _AppHomePageState extends State<_AppHomePage> {
           inquiries: _inquiries,
           savedListings: _savedListings,
           onSetInquiry: (index, sent) async {
-            await _setInquiry(index, sent);
-            setSheet(() {});
+            final error = await _setInquiry(index, sent);
+            if (context.mounted) setSheet(() {});
+            return error;
           },
           onSaveListing: (index) {
             _toggleListing(index);
@@ -1791,7 +1792,14 @@ class _AppHomePageState extends State<_AppHomePage> {
           _focusedLot = null;
           _selectSite(id);
         },
-        onBestSite: () => _selectSite(_result.best.id),
+        onBestSite: () {
+          final best = _result.best;
+          if (best.isUnsuitable) {
+            _showMessage(context, 'No suitable block found');
+            return;
+          }
+          _selectSite(best.id);
+        },
         onSaveSite: () => _toggleSaved(selected.id),
         compareCount: _compareIds.length,
         isComparing: _compareIds.contains(selected.id),
@@ -2055,29 +2063,12 @@ class _MapPageState extends State<_MapPage> {
   CommercialLot? _centeredLot;
   bool _expandSelectedSheet = false;
 
-  List<NearbyPlace> _getNearbyPlacesForCell(CityData city, SiteCell cell) {
-    final center = Offset(cell.x + 0.5, cell.y + 0.5);
-    final places = <NearbyPlace>[
-      for (final school in city.schools)
-        NearbyPlace(
-          name: AreaInfo.cleanName(school.name),
-          category: 'School',
-          meters: (math.sqrt(math.pow(center.dx - school.location.dx, 2) + math.pow(center.dy - school.location.dy, 2)) * metersPerCell).round(),
-        ),
-      for (final source in city.trafficSources)
-        if (AreaInfo.categoryByKind[source.kind] != null)
-          NearbyPlace(
-            name: AreaInfo.cleanName(source.name),
-            category: AreaInfo.categoryByKind[source.kind]!,
-            meters: (math.sqrt(math.pow(center.dx - source.location.dx, 2) + math.pow(center.dy - source.location.dy, 2)) * metersPerCell).round(),
-          ),
-    ]..sort((a, b) => a.meters.compareTo(b.meters));
-    return places;
-  }
+  bool _showFarther = false;
 
   @override
   void didUpdateWidget(covariant _MapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected.id != widget.selected.id) _showFarther = false;
     if (_lastSelected != widget.selected.id && _viewport != Size.zero) {
       _lastSelected = widget.selected.id;
       WidgetsBinding.instance.addPostFrameCallback((_) => _centerSelected());
@@ -2249,6 +2240,7 @@ class _MapPageState extends State<_MapPage> {
       radiusMeters: widget.schoolRadius,
       profile: widget.profile,
       sources: widget.sources,
+      includePlaceDetails: _expandSelectedSheet,
     );
     final nearbyTotal = stats.sources;
     final nearbyText = kindSummary(stats.kinds, 4);
@@ -2319,48 +2311,9 @@ class _MapPageState extends State<_MapPage> {
                 onEdit: widget.onEditProfile,
               ),
             ),
-            Positioned(
-              top: 62,
-              left: 12,
-              child: InkWell(
-                onTap: widget.onOpenModel,
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: Border.all(color: line),
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Colors.black12,
-                        blurRadius: 4,
-                        offset: Offset(0, 1),
-                      ),
-                    ],
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.tune_rounded, size: 15, color: forest),
-                      SizedBox(width: 6),
-                      Text(
-                        'Map Settings',
-                        style: TextStyle(
-                          color: forest,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
             if (isCategoryActive)
               Positioned(
-                top: 98,
+                top: 62,
                 left: 12,
                 right: 70,
                 child: Container(
@@ -2442,7 +2395,12 @@ class _MapPageState extends State<_MapPage> {
             ),
             Align(
               alignment: Alignment.bottomCenter,
-              child: Container(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                height: _expandSelectedSheet
+                    ? constraints.maxHeight * 0.88
+                    : null,
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
                 decoration: const BoxDecoration(
@@ -2458,35 +2416,56 @@ class _MapPageState extends State<_MapPage> {
                 ),
                 child: SafeArea(
                   top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      GestureDetector(
-                        onTap: () => setState(() => _expandSelectedSheet = !_expandSelectedSheet),
-                        child: Container(
-                          width: 48,
-                          height: 16,
-                          alignment: Alignment.center,
+                  child: SingleChildScrollView(
+                    physics: _expandSelectedSheet
+                        ? const ClampingScrollPhysics()
+                        : const NeverScrollableScrollPhysics(),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _expandSelectedSheet = !_expandSelectedSheet),
+                          onVerticalDragEnd: (details) {
+                            final velocity = details.primaryVelocity ?? 0;
+                            if (velocity.abs() > 120) {
+                              setState(() => _expandSelectedSheet = velocity < 0);
+                            }
+                          },
                           child: Container(
-                            width: 38,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: line,
-                              borderRadius: BorderRadius.circular(3),
+                            width: double.infinity,
+                            height: 28,
+                            alignment: Alignment.center,
+                            child: Container(
+                              width: 38,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: line,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _expandSelectedSheet = !_expandSelectedSheet),
+                          onVerticalDragEnd: (details) {
+                            final velocity = details.primaryVelocity ?? 0;
+                            if (velocity.abs() > 120) {
+                              setState(() => _expandSelectedSheet = velocity < 0);
+                            }
+                          },
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  widget.selected.id ==
-                                          widget.result.best.id
+                                  widget.result.unsuitableCount == widget.result.cells.length
+                                      ? 'No suitable block found'
+                                      : widget.selected.id == widget.result.best.id
                                       ? (widget.profile.hasLocation
                                             ? 'Top pick near ${widget.profile.barangay}'
                                             : 'Top pick in Valenzuela')
@@ -2506,7 +2485,7 @@ class _MapPageState extends State<_MapPage> {
                                   ),
                                 ),
                                 Text(
-                                  '$nearbyTotal nearby infra · '
+                                  '$nearbyTotal customer sources within ${widget.schoolRadius.round()} m · '
                                   '${stats.rivals} competitors · '
                                   '${stats.lots} available space${stats.lots == 1 ? '' : 's'}',
                                   style: const TextStyle(
@@ -2556,8 +2535,9 @@ class _MapPageState extends State<_MapPage> {
                             ],
                           ),
                         ],
-                      ),
-                      if (findings.isNotEmpty) ...[
+                          ),
+                        ),
+                        if (findings.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         _SafetyNote(assessment: selected.safety),
                       ],
@@ -2567,22 +2547,34 @@ class _MapPageState extends State<_MapPage> {
                         const SizedBox(height: 10),
                         const Align(
                           alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Complete nearby infrastructure & details',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                          ),
+                          child: Text('Approx. straight-line distance from block center'),
                         ),
                         const SizedBox(height: 8),
-                        SizedBox(
-                          height: 200,
-                          child: SingleChildScrollView(
-                            child: _NearbyList(
-                              places: _getNearbyPlacesForCell(widget.city, selected),
-                              expanded: true,
-                              onToggle: () {},
+                        if (stats.nearbyPlaces.isEmpty)
+                          const Text('No matching establishments within this radius.'),
+                        if (stats.nearbyPlaces.isNotEmpty)
+                          _NearbyList(places: stats.nearbyPlaces, expanded: true),
+                        if (stats.fartherPlaces.isNotEmpty)
+                          TextButton(
+                            onPressed: () => setState(() => _showFarther = !_showFarther),
+                            child: Text(_showFarther ? 'Hide farther places' : 'Show farther places'),
+                          ),
+                        if (_showFarther && stats.fartherPlaces.isNotEmpty)
+                          SizedBox(
+                            height: 240,
+                            child: ListView.builder(
+                              primary: false,
+                              itemCount: stats.fartherPlaces.length,
+                              itemBuilder: (context, index) {
+                                final place = stats.fartherPlaces[index];
+                                return ListTile(
+                                  title: Text(place.name),
+                                  subtitle: Text(place.category),
+                                  trailing: Text(place.distanceLabel),
+                                );
+                              },
                             ),
                           ),
-                        ),
                         const SizedBox(height: 4),
                         TextButton(
                           onPressed: () => setState(() => _expandSelectedSheet = false),
@@ -2593,7 +2585,7 @@ class _MapPageState extends State<_MapPage> {
                       for (var index = 0; index < 3; index++)
                         _FactorBar(
                           label: const [
-                            'Foot traffic',
+                            'Nearby customer sources',
                             'Low competition',
                             'Lot availability',
                           ][index],
@@ -2651,7 +2643,8 @@ class _MapPageState extends State<_MapPage> {
                           ),
                         ),
                       ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -3740,7 +3733,7 @@ class _ComparePage extends StatelessWidget {
   /// block in a factor gets the dark bar; longer is always better.
   Widget _factorBars(List<SiteCell> cells) {
     const factors = [
-      ('Customer generated infrastructure', 0, false),
+      ('Nearby customer sources', 0, false),
       ('Low competition', 1, true),
       ('Space availability', 2, false),
     ];
@@ -4168,7 +4161,7 @@ class _MessagePage extends StatefulWidget {
   final Map<int, bool> inquiries;
   final Set<int> savedListings;
   final ValueChanged<int> onToggleListing;
-  final void Function(int index, bool sent) onSetInquiry;
+  final Future<String?> Function(int index, bool sent) onSetInquiry;
   final ValueChanged<int> onDeleteInquiry;
 
   @override
@@ -4273,16 +4266,7 @@ class _MessagePageState extends State<_MessagePage> {
                 ),
                 const SizedBox(width: 9),
                 Expanded(
-                  child: sent
-                      ? _button(
-                          'Unsend',
-                          () => widget.onSetInquiry(index, false),
-                        )
-                      : _button(
-                          'Send again',
-                          () => widget.onSetInquiry(index, true),
-                          filled: true,
-                        ),
+                  child: _InquiryAction(key: ValueKey(index), index: index, inquiries: widget.inquiries, update: widget.onSetInquiry),
                 ),
               ],
             ),
@@ -4601,7 +4585,7 @@ Future<void> _openListingDetails(
   required Set<int> savedListings,
   required Map<int, bool> inquiries,
   required ValueChanged<int> onToggleSave,
-  required void Function(int index, bool sent) onSetInquiry,
+  required Future<String?> Function(int index, bool sent) onSetInquiry,
   ValueChanged<String>? onSelectCategory,
 }) {
   return Navigator.of(context).push<void>(
@@ -4647,7 +4631,7 @@ class _ListingDetailsPage extends StatefulWidget {
   final Set<int> savedListings;
   final Map<int, bool> inquiries;
   final ValueChanged<int> onToggleSave;
-  final void Function(int index, bool sent) onSetInquiry;
+  final Future<String?> Function(int index, bool sent) onSetInquiry;
   final ValueChanged<String>? onSelectCategory;
 
   @override
@@ -4978,30 +4962,7 @@ class _ListingDetailsPageState extends State<_ListingDetailsPage> {
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 3,
-                    child: sent
-                        ? OutlinedButton(
-                            onPressed: () {
-                              widget.onSetInquiry(widget.index, false);
-                              setState(() {});
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: forest,
-                              side: const BorderSide(color: line),
-                              minimumSize: const Size.fromHeight(50),
-                            ),
-                            child: const Text('Inquiry sent · Unsend'),
-                          )
-                        : FilledButton(
-                            onPressed: () {
-                              widget.onSetInquiry(widget.index, true);
-                              setState(() {});
-                            },
-                            style: FilledButton.styleFrom(
-                              backgroundColor: forest,
-                              minimumSize: const Size.fromHeight(50),
-                            ),
-                            child: const Text('Send inquiry'),
-                          ),
+                    child: _InquiryAction(key: ValueKey(widget.index), index: widget.index, inquiries: widget.inquiries, update: widget.onSetInquiry),
                   ),
                 ],
               ),
@@ -5009,6 +4970,54 @@ class _ListingDetailsPageState extends State<_ListingDetailsPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _InquiryAction extends StatefulWidget {
+  const _InquiryAction({super.key, required this.index, required this.inquiries, required this.update});
+
+  final int index;
+  final Map<int, bool> inquiries;
+  final Future<String?> Function(int, bool) update;
+
+  @override
+  State<_InquiryAction> createState() => _InquiryActionState();
+}
+
+class _InquiryActionState extends State<_InquiryAction> {
+  bool busy = false;
+
+  Future<void> submit(bool send) async {
+    if (busy) return;
+    setState(() => busy = true);
+    final error = await widget.update(widget.index, send);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (error == null || ModalRoute.of(context)?.isCurrent != true) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: Text(send ? 'Couldn’t send inquiry' : 'Couldn’t withdraw inquiry'),
+        content: Text(error),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sent = widget.inquiries[widget.index] == true;
+    return FilledButton(
+      onPressed: busy ? null : () => submit(!sent),
+      child: Text(busy ? 'Please wait…' : sent ? 'Inquiry sent · Unsend' : 'Send inquiry'),
     );
   }
 }
@@ -5125,7 +5134,7 @@ class _SavedPage extends StatefulWidget {
   final ValueChanged<String> onRemove;
   final void Function(String, int) onRate;
   final ValueChanged<int> onRemoveListing;
-  final void Function(int index, bool sent) onSetInquiry;
+  final Future<String?> Function(int index, bool sent) onSetInquiry;
 
   @override
   State<_SavedPage> createState() => _SavedPageState();
@@ -5348,15 +5357,7 @@ class _SavedPageState extends State<_SavedPage> {
                       : null,
                   actions: [
                     _outlined('Remove', () => widget.onRemoveListing(index)),
-                    widget.inquiries[index] == true
-                        ? _outlined(
-                            'Unsend',
-                            () => widget.onSetInquiry(index, false),
-                          )
-                        : _filled(
-                            'Send inquiry',
-                            () => widget.onSetInquiry(index, true),
-                          ),
+                    _InquiryAction(key: ValueKey(index), index: index, inquiries: widget.inquiries, update: widget.onSetInquiry),
                   ],
                 ),
             ];
@@ -5916,7 +5917,7 @@ class _CommercialLotsSheet extends StatelessWidget {
   /// Listing index to whether the inquiry is sent (false means unsent).
   final Map<int, bool> inquiries;
   final Set<int> savedListings;
-  final void Function(int index, bool sent) onSetInquiry;
+  final Future<String?> Function(int index, bool sent) onSetInquiry;
   final ValueChanged<int> onSaveListing;
 
   @override
@@ -6133,24 +6134,7 @@ class _CommercialLotsSheet extends StatelessWidget {
                               ),
                               const SizedBox(width: 9),
                               Expanded(
-                                child: inquiries[listing.index] == true
-                                    ? OutlinedButton(
-                                        onPressed: () =>
-                                            onSetInquiry(listing.index, false),
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: forest,
-                                          side: const BorderSide(color: line),
-                                        ),
-                                        child: const Text('Inquiry sent ✓'),
-                                      )
-                                    : FilledButton(
-                                        onPressed: () =>
-                                            onSetInquiry(listing.index, true),
-                                        style: FilledButton.styleFrom(
-                                          backgroundColor: forest,
-                                        ),
-                                        child: const Text('Send inquiry'),
-                                      ),
+                                child: _InquiryAction(key: ValueKey(listing.index), index: listing.index, inquiries: inquiries, update: onSetInquiry),
                               ),
                             ],
                           ),
@@ -6303,12 +6287,12 @@ class _NearbyList extends StatelessWidget {
   const _NearbyList({
     required this.places,
     required this.expanded,
-    required this.onToggle,
+    this.onToggle,
   });
 
   final List<NearbyPlace> places;
   final bool expanded;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   static const _icons = <String, IconData>{
     'School': Icons.school_outlined,
@@ -6402,7 +6386,7 @@ class _NearbyList extends StatelessWidget {
             ],
           ),
         ),
-        if (places.length > AreaInfo.collapsedCount)
+        if (onToggle != null && places.length > AreaInfo.collapsedCount)
           TextButton(
             onPressed: onToggle,
             style: TextButton.styleFrom(

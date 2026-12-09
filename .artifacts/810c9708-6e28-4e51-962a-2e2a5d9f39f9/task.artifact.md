@@ -1,0 +1,5 @@
+- [x] Task 1: Navigation & Header Cleanups (Items 1, 11, 12, 13)
+- [x] Task 2: Auth Pages & Copy Updates (Items 6, 7, 8)
+- [/] Task 3: Map UI, Legends & Expandable Block Sheet (Items 2, 4, 5, 14, 15, 17)
+- [ ] Task 4: Scoring Adjustments & Comparison Table (Items 9, 16)
+- [ ] Task 5: Saved, Messages & Inline Error Handling (Items 3, 10, 18, 19)

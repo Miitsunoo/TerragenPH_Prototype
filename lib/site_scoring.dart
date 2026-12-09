@@ -252,7 +252,7 @@ class SiteScorer {
                     competitorWeightOf,
                   ) +
                   0.02,
-              _influence(city.lots, center, lotReach, lotWeightOf) + 0.02,
+              _influence(city.lots, center, lotReach, lotWeightOf),
             ],
           ),
         );

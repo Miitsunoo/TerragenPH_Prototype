@@ -5,6 +5,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'area_info.dart';
 import 'business_profile.dart';
 import 'site_data.dart';
 import 'site_scoring.dart';
@@ -16,6 +17,8 @@ const int maxCompareSites = 3;
 class SiteStats {
   const SiteStats({
     required this.sources,
+    this.nearbyPlaces = const [],
+    this.fartherPlaces = const [],
     required this.kinds,
     required this.rivals,
     required this.foodStores,
@@ -24,6 +27,8 @@ class SiteStats {
 
   /// Foot-traffic sources that count for the business (schools included).
   final int sources;
+  final List<NearbyPlace> nearbyPlaces;
+  final List<NearbyPlace> fartherPlaces;
 
   /// Those sources by kind.
   final Map<TrafficKind, int> kinds;
@@ -46,6 +51,7 @@ SiteStats siteStats({
   required double radiusMeters,
   BusinessProfile? profile,
   Set<TrafficKind>? sources,
+  bool includePlaceDetails = false,
 }) {
   final reach = radiusMeters / metersPerCell + 0.6;
   final lotReach = 1.1 * city.scoringSettings.lotReachMeters / 400;
@@ -60,19 +66,37 @@ SiteStats siteStats({
       (sources?.contains(kind) ?? true);
 
   final kinds = <TrafficKind, int>{};
-  if (counts(TrafficKind.school)) {
-    final n = city.schools.where((p) => blocksAway(p) <= reach).length;
-    if (n > 0) kinds[TrafficKind.school] = n;
-  }
-  for (final source in city.trafficSources) {
-    if (counts(source.kind) && blocksAway(source) <= reach) {
-      kinds[source.kind] = (kinds[source.kind] ?? 0) + 1;
+  final nearby = <NearbyPlace>[];
+  final farther = <NearbyPlace>[];
+  void record(CityPoint point, TrafficKind kind) {
+    if (!counts(kind)) return;
+    final meters = blocksAway(point) * gridCellSize / city.projection.scale;
+    final withinRadius = meters <= radiusMeters;
+    if (withinRadius) kinds[kind] = (kinds[kind] ?? 0) + 1;
+    if (includePlaceDetails) {
+      (withinRadius ? nearby : farther).add(NearbyPlace(
+        name: AreaInfo.cleanName(point.name),
+        category: AreaInfo.categoryByKind[kind] ?? kind.singular,
+        meters: meters.round(),
+      ));
     }
   }
+
+  for (final school in city.schools) {
+    record(school, TrafficKind.school);
+  }
+  for (final source in city.trafficSources) {
+    record(source, source.kind);
+  }
+  int nearestFirst(NearbyPlace a, NearbyPlace b) => a.meters.compareTo(b.meters);
+  nearby.sort(nearestFirst);
+  farther.sort(nearestFirst);
   final nearbyStores = city.businesses.where((b) => blocksAway(b) <= reach);
   return SiteStats(
     sources: kinds.values.fold(0, (a, b) => a + b),
     kinds: kinds,
+    nearbyPlaces: nearby,
+    fartherPlaces: farther,
     rivals: nearbyStores
         .where((b) => profile?.isDirectCompetitor(b.type) ?? true)
         .length,
@@ -203,7 +227,7 @@ List<String> compareSummary(List<SiteCell> cells, {required bool screening}) {
         '${screening && best.safety.isCaution ? ', but check the hazard nearby before visiting' : ''}.',
   ];
   final gaps = [
-    _Gap('weaker customer generated infrastructure', 'customer generated infrastructure', (c) => c.factors[0].round()),
+    _Gap('weaker nearby customer sources', 'nearby customer sources', (c) => c.factors[0].round()),
     _Gap(
       'heavier competition',
       'lighter competition',

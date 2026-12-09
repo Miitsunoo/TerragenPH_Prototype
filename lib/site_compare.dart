@@ -120,8 +120,8 @@ class CompareRow {
   }
 }
 
-/// "Barangay (block G11)".
-String siteLabel(SiteCell cell) => '${cell.zone} (block ${cell.blockName})';
+/// "Barangay".
+String siteLabel(SiteCell cell) => cell.zone;
 
 /// The table for [cells], in the mockup's row order.
 ///
@@ -136,8 +136,6 @@ List<CompareRow> compareRows({
   List<double> each(num Function(int i) value) => [
     for (var i = 0; i < cells.length; i++) value(i).toDouble(),
   ];
-  int factor(int i, int index) => cells[i].factors[index].round();
-  const hazardText = ['✓ Clear', '! Caution', '✕ Unsuitable'];
   return [
     CompareRow(
       label: 'Overall',
@@ -152,29 +150,6 @@ List<CompareRow> compareRows({
         for (final c in cells)
           c.isUnsuitable ? 'Not suitable' : verdictOf(c.score),
       ],
-    ),
-    CompareRow(
-      label: 'Foot traffic',
-      values: [for (var i = 0; i < cells.length; i++) '${factor(i, 0)}'],
-      scores: each((i) => factor(i, 0)),
-    ),
-    CompareRow(
-      label: 'Low competition',
-      values: [for (var i = 0; i < cells.length; i++) '${100 - factor(i, 1)}'],
-      scores: each((i) => 100 - factor(i, 1)),
-    ),
-    CompareRow(
-      label: 'Lot availability',
-      values: [for (var i = 0; i < cells.length; i++) '${factor(i, 2)}'],
-      scores: each((i) => factor(i, 2)),
-    ),
-    CompareRow(
-      label: 'Hazards',
-      values: [
-        for (final c in cells)
-          screening ? hazardText[c.safety.level.index] : 'Off',
-      ],
-      scores: screening ? each((i) => -cells[i].safety.level.index) : null,
     ),
     CompareRow(
       label: 'Nearby infra',
@@ -228,7 +203,7 @@ List<String> compareSummary(List<SiteCell> cells, {required bool screening}) {
         '${screening && best.safety.isCaution ? ', but check the hazard nearby before visiting' : ''}.',
   ];
   final gaps = [
-    _Gap('weaker foot traffic', 'foot traffic', (c) => c.factors[0].round()),
+    _Gap('weaker customer generated infrastructure', 'customer generated infrastructure', (c) => c.factors[0].round()),
     _Gap(
       'heavier competition',
       'lighter competition',

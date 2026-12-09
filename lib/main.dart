@@ -2319,9 +2319,48 @@ class _MapPageState extends State<_MapPage> {
                 onEdit: widget.onEditProfile,
               ),
             ),
+            Positioned(
+              top: 62,
+              left: 12,
+              child: InkWell(
+                onTap: widget.onOpenModel,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: line),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 4,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.tune_rounded, size: 15, color: forest),
+                      SizedBox(width: 6),
+                      Text(
+                        'Map Settings',
+                        style: TextStyle(
+                          color: forest,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
             if (isCategoryActive)
               Positioned(
-                top: 62,
+                top: 98,
                 left: 12,
                 right: 70,
                 child: Container(
@@ -3699,11 +3738,11 @@ class _ComparePage extends StatelessWidget {
 
   /// One bar per block for each of the three scoring factors. The strongest
   /// block in a factor gets the dark bar; longer is always better.
-  Widget _factorBars(List<SiteCell> cells, List<CompareRow> rows) {
+  Widget _factorBars(List<SiteCell> cells) {
     const factors = [
-      ('Customer generated infrastructure', 'Customer generated infrastructure'),
-      ('Low competition', 'Low competition'),
-      ('Lot availability', 'Space availability'),
+      ('Customer generated infrastructure', 0, false),
+      ('Low competition', 1, true),
+      ('Space availability', 2, false),
     ];
     return Container(
       width: double.infinity,
@@ -3716,22 +3755,29 @@ class _ComparePage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final (rowLabel, title) in factors) ...[
+          for (final (title, factorIndex, invert) in factors) ...[
             Text(
               title,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 7),
             () {
-              final row = rows.firstWhere((r) => r.label == rowLabel);
-              final wins = row.winners;
+              final scores = [
+                for (final c in cells)
+                  (invert
+                          ? 100 - c.factors[factorIndex]
+                          : c.factors[factorIndex])
+                      .toDouble(),
+              ];
+              final maxScore = scores.reduce(math.max);
+              final wins = [for (final s in scores) s == maxScore && s > 0];
               final anyWinner = wins.any((w) => w);
               return Column(
                 children: [
                   for (var i = 0; i < cells.length; i++)
                     _barRow(
                       _letters[i],
-                      row.scores![i],
+                      scores[i],
                       cells[i].isUnsuitable
                           ? const Color(0xFFB7C0BA)
                           : (!anyWinner || wins[i])
@@ -3766,11 +3812,6 @@ class _ComparePage extends StatelessWidget {
               height: 1.2,
               fontWeight: FontWeight.w700,
             ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            'Block ${cell.blockName}',
-            style: const TextStyle(color: mute, fontSize: 11),
           ),
           const SizedBox(height: 3),
           Row(
@@ -3974,7 +4015,7 @@ class _ComparePage extends StatelessWidget {
                         'Tap Add location, pick another block on the map, then choose Compare this site.',
                   )
                 else ...[
-                  _factorBars(cells, rows),
+                  _factorBars(cells),
                   for (final i in flagged) ...[
                     const SizedBox(height: 10),
                     Text(

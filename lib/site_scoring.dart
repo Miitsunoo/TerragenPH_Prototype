@@ -17,7 +17,6 @@ class SiteCell {
     this.fit = 1.0,
     this.openHeat = 0,
     this.distanceBlocks = 0,
-    this.safety = SafetyAssessment.clear,
   });
 
   final int x;
@@ -34,16 +33,8 @@ class SiteCell {
   final double fit;
 
   /// 0..1 — the block's heat if no preferred barangay had been chosen. Equal
-  /// to [heat] when there is no preferred location. Zero for unsuitable blocks.
+  /// to [heat] when there is no preferred location.
   final double openHeat;
-
-  /// How close this block is to dumpsites, sewage, chemical plants and
-  /// flood-prone areas, judged by the business's safe distances.
-  final SafetyAssessment safety;
-
-  /// Too close to a hazard for the business. Such blocks are drawn hatched,
-  /// have no score and are left out of rankings.
-  bool get isUnsuitable => safety.isUnsuitable;
 
   /// Straight-line distance, in grid blocks, to the preferred barangay.
   /// 0 inside it and when no preferred location was given.
@@ -65,12 +56,7 @@ class ScoringResult {
     required this.weights,
     required this.entropy,
     this.focusBarangay,
-    this.hazardScreening = false,
   });
-
-  /// Whether blocks were checked against hazards. Off when the user turned
-  /// safety screening off or when no business was chosen.
-  final bool hazardScreening;
 
   final List<SiteCell> cells;
   final List<double> weights;
@@ -79,11 +65,7 @@ class ScoringResult {
   /// The preferred barangay the heatmap was focused on, if any.
   final String? focusBarangay;
 
-  /// Blocks ruled out because they are too close to a hazard.
-  int get unsuitableCount => cells.where((cell) => cell.isUnsuitable).length;
-
-  /// The best block that is not ruled out. When every block is ruled out, the
-  /// first block, so callers always have something to show.
+  /// The best block, or the first block if the ranking is empty.
   SiteCell get best {
     final ranked = rank();
     return ranked.isEmpty ? cells.first : ranked.first;
@@ -102,9 +84,7 @@ class ScoringResult {
   List<SiteCell> preferredPicks({int limit = 5}) {
     final focus = focusBarangay;
     if (focus == null) return const [];
-    final inside = cells
-        .where((cell) => cell.zone == focus && !cell.isUnsuitable)
-        .toList();
+    final inside = cells.where((cell) => cell.zone == focus).toList();
     if (inside.isNotEmpty) {
       inside.sort((a, b) => b.score.compareTo(a.score));
       return inside.take(limit).toList();
@@ -123,10 +103,7 @@ class ScoringResult {
     if (focus == null) return const [];
     final candidates = cells
         .where(
-          (cell) =>
-              cell.zone != focus &&
-              !cell.isUnsuitable &&
-              cell.openScore >= minScore,
+          (cell) => cell.zone != focus && cell.openScore >= minScore,
         )
         .toList()
       ..sort((a, b) {
@@ -145,19 +122,10 @@ class ScoringResult {
     return picks;
   }
 
-  /// Blocks from best to worst. Blocks ruled out by hazard screening are left
-  /// out unless [includeUnsuitable] is set.
-  List<SiteCell> rank({
-    bool byLots = false,
-    String barangay = '',
-    bool includeUnsuitable = false,
-  }) {
+  /// Blocks from best to worst.
+  List<SiteCell> rank({bool byLots = false, String barangay = ''}) {
     final ranked = cells
-        .where(
-          (cell) =>
-              (barangay.isEmpty || cell.zone == barangay) &&
-              (includeUnsuitable || !cell.isUnsuitable),
-        )
+        .where((cell) => barangay.isEmpty || cell.zone == barangay)
         .toList();
     ranked.sort(
       (a, b) => byLots
@@ -178,7 +146,6 @@ class SiteScorer {
     required bool useEntropy,
     required List<double> customWeights,
     BusinessProfile? profile,
-    bool hazardScreening = true,
     Set<TrafficKind>? trafficKinds,
   }) {
     final reach = schoolRadiusMeters / metersPerCell + 0.6;
@@ -206,15 +173,6 @@ class SiteScorer {
             ? (kind == TrafficKind.school ? 1.0 : 0.0)
             : activeProfile.trafficWeight(kind),
     };
-    final hazardsByKind = <HazardKind, List<HazardSite>>{
-      for (final kind in HazardKind.values)
-        kind: [
-          for (final hazard in city.hazards)
-            if (hazard.kind == kind) hazard,
-        ],
-    };
-    final hazardRules = activeProfile?.hazardRules;
-    final screening = hazardScreening && hazardRules != null;
     final cells = <_RawCell>[];
     for (var y = 0; y < gridRows; y++) {
       for (var x = 0; x < gridColumns; x++) {
@@ -313,19 +271,7 @@ class SiteScorer {
       cells.length,
       (index) => high == low ? 0.0 : (closeness[index] - low) / (high - low),
     );
-    final safety = <SafetyAssessment>[
-      for (final cell in cells)
-        screening
-            ? assessSafety(
-                hazardRules,
-                (kind) => _nearestHazardMeters(
-                  hazardsByKind[kind]!,
-                  Offset(cell.x + 0.5, cell.y + 0.5),
-                ),
-              )
-            : SafetyAssessment.clear,
-    ];
-    final screenedHeat = _screenHeat(baseHeat, safety);
+    final screenedHeat = baseHeat;
     final focus = profile != null && profile.hasLocation
         ? profile.barangay
         : null;
@@ -362,7 +308,6 @@ class SiteScorer {
         fit: fits[index],
         openHeat: screenedHeat[index],
         distanceBlocks: distances[index],
-        safety: safety[index],
       );
     });
     return ScoringResult(
@@ -370,45 +315,7 @@ class SiteScorer {
       weights: weights,
       entropy: entropy,
       focusBarangay: focus,
-      hazardScreening: screening,
     );
-  }
-
-  /// Distance in metres from [center] (in grid blocks) to the nearest of
-  /// [hazards], or infinity when there are none.
-  static double _nearestHazardMeters(List<HazardSite> hazards, Offset center) {
-    var nearest = double.infinity;
-    for (final hazard in hazards) {
-      final distance = math.sqrt(
-        math.pow(hazard.cellX - center.dx, 2) +
-            math.pow(hazard.cellY - center.dy, 2),
-      );
-      if (distance < nearest) nearest = distance;
-    }
-    return nearest * metersPerCell;
-  }
-
-  /// Applies hazard screening to the heat.
-  ///
-  /// Unsuitable blocks drop to 0, blocks with a caution keep
-  /// [cautionScoreFactor] of their heat, and the rest is rescaled so the best
-  /// remaining block is still 100. With no hazards nearby the heat is returned
-  /// unchanged.
-  static List<double> _screenHeat(
-    List<double> heat,
-    List<SafetyAssessment> safety,
-  ) {
-    if (safety.every((item) => item.level == SafetyLevel.clear)) return heat;
-    final adjusted = List<double>.generate(heat.length, (i) {
-      return switch (safety[i].level) {
-        SafetyLevel.unsuitable => 0.0,
-        SafetyLevel.caution => heat[i] * cautionScoreFactor,
-        SafetyLevel.clear => heat[i],
-      };
-    });
-    final top = _max(adjusted);
-    if (top <= 0) return adjusted;
-    return [for (final value in adjusted) math.min(value / top, 1.0)];
   }
 
   static double _influence(

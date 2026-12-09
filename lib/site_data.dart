@@ -19,7 +19,6 @@ class CityData {
     required this.lots,
     required this.scoringSettings,
     this.trafficSources = const [],
-    this.hazards = const [],
   });
 
   final MapProjection projection;
@@ -33,9 +32,6 @@ class CityData {
   /// Other establishments that bring customers (markets, factories, churches,
   /// terminals, ...). Schools are in [schools], not here.
   final List<TrafficSource> trafficSources;
-
-  /// Places that make a block unsafe or unclean for some businesses.
-  final List<HazardSite> hazards;
 
   static Future<CityData> load() async {
     final bundled = await loadBundled();
@@ -99,10 +95,6 @@ class CityData {
       trafficSources: _optionalList(json['trafficSources'])
           .map((item) => TrafficSource.fromJson(item, projection))
           .whereType<TrafficSource>()
-          .toList(),
-      hazards: _optionalList(json['hazards'])
-          .map((item) => HazardSite.fromJson(item, projection))
-          .whereType<HazardSite>()
           .toList(),
     );
   }
@@ -273,11 +265,9 @@ class CityData {
         ? allRemoteLots.where((lot) => lot.isStorefront).toList()
         : allRemoteLots;
 
-    // Website infrastructure records feed the foot-traffic and hazard layers.
-    // A kind found in the website data replaces the bundled sample points of
-    // that kind; kinds the website has no records for keep the samples.
+    // Website infrastructure records feed customer generating infrastructure.
+    // A kind found in the website data replaces bundled sample points of that kind.
     final remoteTraffic = <TrafficSource>[];
-    final remoteHazards = <HazardSite>[];
     for (final feature in remoteInfrastructure) {
       final role = classifyInfrastructure(
         amenity: feature.amenity,
@@ -294,34 +284,19 @@ class CityData {
         barangay: barangayAt(location) ?? '',
         location: location,
       );
-      if (role.traffic != null) {
-        remoteTraffic.add(
-          TrafficSource(
-            id: point.id,
-            name: point.name,
-            barangay: point.barangay,
-            location: point.location,
-            cellX: point.location.dx / gridCellSize,
-            cellY: point.location.dy / gridCellSize,
-            kind: role.traffic!,
-          ),
-        );
-      } else if (role.hazard != null) {
-        remoteHazards.add(
-          HazardSite(
-            id: point.id,
-            name: point.name,
-            barangay: point.barangay,
-            location: point.location,
-            cellX: point.location.dx / gridCellSize,
-            cellY: point.location.dy / gridCellSize,
-            kind: role.hazard!,
-          ),
-        );
-      }
+      remoteTraffic.add(
+        TrafficSource(
+          id: point.id,
+          name: point.name,
+          barangay: point.barangay,
+          location: point.location,
+          cellX: point.location.dx / gridCellSize,
+          cellY: point.location.dy / gridCellSize,
+          kind: role.traffic,
+        ),
+      );
     }
     final remoteTrafficKinds = {for (final s in remoteTraffic) s.kind};
-    final remoteHazardKinds = {for (final h in remoteHazards) h.kind};
 
     return CityData(
       projection: projection,
@@ -334,11 +309,6 @@ class CityData {
         for (final source in trafficSources)
           if (!remoteTrafficKinds.contains(source.kind)) source,
         ...remoteTraffic,
-      ],
-      hazards: [
-        for (final hazard in hazards)
-          if (!remoteHazardKinds.contains(hazard.kind)) hazard,
-        ...remoteHazards,
       ],
       scoringSettings: MobileScoringSettings.fromRemote(
         _asMap(
@@ -883,39 +853,6 @@ class TrafficSource extends CityPoint {
     if (kind == null || kind == TrafficKind.school) return null;
     final point = CityPoint.fromJson(json, projection);
     return TrafficSource(
-      id: point.id,
-      name: point.name,
-      barangay: point.barangay,
-      location: point.location,
-      cellX: point.cellX,
-      cellY: point.cellY,
-      kind: kind,
-    );
-  }
-}
-
-/// A dumpsite, sewage plant, chemical plant or flood-prone area.
-class HazardSite extends CityPoint {
-  const HazardSite({
-    required super.id,
-    required super.name,
-    required super.barangay,
-    required super.location,
-    required super.cellX,
-    required super.cellY,
-    required this.kind,
-  });
-
-  final HazardKind kind;
-
-  static HazardSite? fromJson(
-    Map<String, dynamic> json,
-    MapProjection projection,
-  ) {
-    final kind = _kindByName(HazardKind.values, json['kind']);
-    if (kind == null) return null;
-    final point = CityPoint.fromJson(json, projection);
-    return HazardSite(
       id: point.id,
       name: point.name,
       barangay: point.barangay,

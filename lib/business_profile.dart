@@ -1,16 +1,10 @@
 /// What the user wants to open: the kind of business, the product or service
 /// it will offer, and (optionally) the barangay they would like to be in.
 ///
-/// The profile changes the heatmap in four ways (see `SiteScorer.compute`):
-///  * which stores count as real competition,
-///  * which commercial-space types are a good fit,
-///  * which places bring customers (schools count by the product's student
-///    demand; markets, factories, churches, terminals and so on count by the
-///    business type), and
-///  * how close a hazard (dumpsite, sewage, chemical plant, flood-prone area)
-///    can be before a block is ruled out or flagged.
-/// If a preferred barangay is given, blocks in and near it are favoured, and
-/// the scorer still reports strong alternatives elsewhere in the city.
+/// The profile controls competitor matching, commercial-space suitability and
+/// customer generating infrastructure weights. If a preferred barangay is
+/// given, blocks in and near it are favoured while strong city-wide alternatives
+/// remain available.
 library;
 
 import 'business_types.dart';
@@ -116,15 +110,6 @@ class BusinessProfile {
     kinds.sort((a, b) => trafficWeight(b).compareTo(trafficWeight(a)));
     return kinds;
   }
-
-  /// Safe distances from hazards for this business.
-  HazardRules get hazardRules => hazardRulesFor(type);
-
-  /// Hazard kinds that have a distance rule for this business.
-  List<HazardKind> get hazardKinds => [
-    for (final kind in HazardKind.values)
-      if (hazardRules[kind]?.isActive ?? false) kind,
-  ];
 
   String get studentDemandLabel {
     if (studentDemand >= 0.8) return 'High';

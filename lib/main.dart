@@ -1222,8 +1222,6 @@ class _AppHomePageState extends State<_AppHomePage> {
     'lots': true,
   };
   String? _selectedCategoryFilter;
-  bool _hazardScreening = true;
-
   /// Listing (index into the city's lots) pinned on the map, if any.
   int? _focusedLot;
 
@@ -1269,18 +1267,12 @@ class _AppHomePageState extends State<_AppHomePage> {
 
   ScoringResult _score(BusinessProfile profile) =>
       SiteScorer(widget.city).compute(
-        schoolRadiusMeters: _schoolRadius,
+        schoolRadiusMeters: 500,
         useEntropy: _useEntropy,
         customWeights: _customWeights,
         profile: profile,
-        hazardScreening: _hazardScreening,
         trafficKinds: _sources,
       );
-
-  void _setHazardScreening(bool value) {
-    setState(() => _hazardScreening = value);
-    _recalculate();
-  }
 
   void _toggleSource(TrafficKind kind) {
     final all = _profile.trafficKinds.toSet();
@@ -1516,7 +1508,7 @@ class _AppHomePageState extends State<_AppHomePage> {
     _showMessage(context, 'Rated $rating of 5.');
   }
 
-  /// Opens the scoring and safety settings (the old Model tab) from the map.
+  /// Opens the map layer settings.
   void _openModel() {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -1542,7 +1534,7 @@ class _AppHomePageState extends State<_AppHomePage> {
                 children: [
                   const _PageHeading(
                     title: 'Map Layer Controls',
-                    subtitle: 'Toggle map layers and overlays on or off.',
+                    subtitle: 'Toggle the layers to customize what appears on your map.',
                   ),
                   Card(
                     margin: EdgeInsets.zero,
@@ -1596,18 +1588,7 @@ class _AppHomePageState extends State<_AppHomePage> {
                             style: TextStyle(fontWeight: FontWeight.w700),
                           ),
                         ),
-                        const Divider(height: 1),
-                        SwitchListTile(
-                          value: _hazardScreening,
-                          onChanged: (value) => then(() {
-                            _setHazardScreening(value);
-                          }),
-                          activeThumbColor: forest,
-                          title: const Text(
-                            'Hazards & Safety Screening',
-                            style: TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
+
                       ],
                     ),
                   ),
@@ -1774,11 +1755,9 @@ class _AppHomePageState extends State<_AppHomePage> {
         onSelectCategoryFilter: (category) => setState(() {
           _selectedCategoryFilter = category;
         }),
-        schoolRadius: _schoolRadius,
+        schoolRadius: 500,
         profile: _profile,
-        hazardScreening: _hazardScreening,
         sources: _sources,
-        onToggleHazards: () => _setHazardScreening(!_hazardScreening),
         onOpenModel: _openModel,
         onEditProfile: _editProfile,
         isSaved: _savedSites.containsKey(selected.id),
@@ -1792,14 +1771,7 @@ class _AppHomePageState extends State<_AppHomePage> {
           _focusedLot = null;
           _selectSite(id);
         },
-        onBestSite: () {
-          final best = _result.best;
-          if (best.isUnsuitable) {
-            _showMessage(context, 'No suitable block found');
-            return;
-          }
-          _selectSite(best.id);
-        },
+        onBestSite: () => _selectSite(_result.best.id),
         onSaveSite: () => _toggleSaved(selected.id),
         compareCount: _compareIds.length,
         isComparing: _compareIds.contains(selected.id),
@@ -1810,9 +1782,8 @@ class _AppHomePageState extends State<_AppHomePage> {
         city: widget.city,
         result: _result,
         profile: _profile,
-        hazardScreening: _hazardScreening,
         sources: _sources,
-        schoolRadius: _schoolRadius,
+        schoolRadius: 500,
         ids: _compareIds,
         onRemove: _removeFromCompare,
         onTopPicks: _compareTopPicks,
@@ -1995,9 +1966,7 @@ class _MapPage extends StatefulWidget {
     required this.layers,
     required this.schoolRadius,
     required this.profile,
-    required this.hazardScreening,
     required this.sources,
-    required this.onToggleHazards,
     required this.onOpenModel,
     required this.onEditProfile,
     required this.compareCount,
@@ -2028,14 +1997,10 @@ class _MapPage extends StatefulWidget {
   final double schoolRadius;
   final BusinessProfile profile;
 
-  /// Whether blocks near hazards are screened (and hazards drawn).
-  final bool hazardScreening;
-
-  /// Foot-traffic kinds the user chose to count; null means all.
+  /// Customer generating infrastructure kinds selected by the user.
   final Set<TrafficKind>? sources;
-  final VoidCallback onToggleHazards;
 
-  /// Opens the scoring and safety settings.
+  /// Opens the map layer settings.
   final VoidCallback onOpenModel;
   final VoidCallback onEditProfile;
 
@@ -2163,10 +2128,7 @@ class _MapPageState extends State<_MapPage> {
         ? widget.selected.openScore
         : widget.selected.score;
     final selected = widget.selected;
-    final unsuitable = widget.hazardScreening && selected.isUnsuitable;
-    final rating = unsuitable
-        ? ('Not suitable', const Color(0xFF6B7A72))
-        : _scoreLabel(shownScore);
+    final rating = _scoreLabel(shownScore);
     bool counts(TrafficKind kind) =>
         widget.profile.trafficWeight(kind) > 0 &&
         (widget.sources?.contains(kind) ?? true);
@@ -2227,13 +2189,6 @@ class _MapPageState extends State<_MapPage> {
       filteredCount = trafficShown.length;
     }
 
-    final hazardsShown = widget.hazardScreening
-        ? [
-            for (final hazard in widget.city.hazards)
-              if (widget.profile.hazardRules[hazard.kind]?.isActive ?? false)
-                hazard,
-          ]
-        : const <HazardSite>[];
     final stats = siteStats(
       city: widget.city,
       cell: selected,
@@ -2244,15 +2199,6 @@ class _MapPageState extends State<_MapPage> {
     );
     final nearbyTotal = stats.sources;
     final nearbyText = kindSummary(stats.kinds, 4);
-    final findings = widget.hazardScreening
-        ? selected.safety.findings
-        : const <HazardFinding>[];
-    // Keeps the score legend above the taller sheet.
-    final sheetExtra =
-        54.0 +
-        (nearbyText.isEmpty ? 0.0 : 16.0) +
-        (findings.isEmpty ? 0.0 : 36.0 + 15.0 * findings.length);
-
     return LayoutBuilder(
       builder: (context, constraints) {
         _viewport = Size(constraints.maxWidth, constraints.maxHeight);
@@ -2293,9 +2239,6 @@ class _MapPageState extends State<_MapPage> {
                         isDirectCompetitor: widget.profile.isDirectCompetitor,
                         trafficSources: trafficShown,
                         trafficWeight: widget.profile.trafficWeight,
-                        hazards: hazardsShown,
-                        hazardRules: widget.profile.hazardRules,
-                        screening: widget.hazardScreening,
                       ),
                     ),
                   ),
@@ -2389,9 +2332,9 @@ class _MapPageState extends State<_MapPage> {
               ),
             ),
             Positioned(
+              top: isCategoryActive ? 112 : 66,
               left: 12,
-              bottom: 258 + sheetExtra,
-              child: _ScoreLegend(showHazard: widget.hazardScreening),
+              child: const _ScoreLegend(),
             ),
             Align(
               alignment: Alignment.bottomCenter,
@@ -2463,9 +2406,7 @@ class _MapPageState extends State<_MapPage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  widget.result.unsuitableCount == widget.result.cells.length
-                                      ? 'No suitable block found'
-                                      : widget.selected.id == widget.result.best.id
+                                  widget.selected.id == widget.result.best.id
                                       ? (widget.profile.hasLocation
                                             ? 'Top pick near ${widget.profile.barangay}'
                                             : 'Top pick in Valenzuela')
@@ -2484,63 +2425,72 @@ class _MapPageState extends State<_MapPage> {
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                                Text(
-                                  '$nearbyTotal customer sources within ${widget.schoolRadius.round()} m · '
-                                  '${stats.rivals} competitors · '
-                                  '${stats.lots} available space${stats.lots == 1 ? '' : 's'}',
-                                  style: const TextStyle(
-                                    color: mute,
-                                    fontSize: 12,
+                                TextButton(
+                                  onPressed: () => setState(() =>
+                                      _expandSelectedSheet = !_expandSelectedSheet),
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    alignment: Alignment.centerLeft,
+                                    foregroundColor: forest,
+                                  ),
+                                  child: Text(
+                                    _expandSelectedSheet
+                                        ? 'Hide Area Overview'
+                                        : 'Area Overview · $nearbyTotal customer generating infrastructure',
+                                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                                   ),
                                 ),
-                                if (nearbyText.isNotEmpty)
-                                  Text(
-                                    'Nearby: $nearbyText',
-                                    style: const TextStyle(
-                                      color: mute,
-                                      fontSize: 12,
-                                    ),
-                                  ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              RichText(
-                                text: TextSpan(
-                                  style: const TextStyle(
-                                    color: forest,
-                                    fontSize: 38,
-                                    height: 1,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                  children: [
-                                    TextSpan(text: unsuitable ? '–' : '$shownScore'),
-                                    if (!unsuitable)
-                                      const TextSpan(
-                                        text: '/100',
-                                        style: TextStyle(
-                                          color: mute,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                          const SizedBox(width: 10),
+                          Container(
+                            width: 104,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF4F7F2),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: line),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: RichText(
+                                    text: TextSpan(
+                                      style: const TextStyle(
+                                        color: forest,
+                                        fontSize: 32,
+                                        height: 1,
+                                        fontWeight: FontWeight.w800,
                                       ),
-                                  ],
+                                      children: [
+                                        TextSpan(text: '$shownScore'),
+                                        const TextSpan(
+                                          text: '/100',
+                                          style: TextStyle(
+                                            color: mute,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              _RatingPill(label: rating.$1, color: rating.$2),
-                            ],
+                                const SizedBox(height: 5),
+                                _RatingPill(label: rating.$1, color: rating.$2),
+                              ],
+                            ),
                           ),
                         ],
                           ),
                         ),
-                        if (findings.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        _SafetyNote(assessment: selected.safety),
-                      ],
                       if (_expandSelectedSheet) ...[
                         const SizedBox(height: 12),
                         const Divider(height: 1),
@@ -2585,9 +2535,9 @@ class _MapPageState extends State<_MapPage> {
                       for (var index = 0; index < 3; index++)
                         _FactorBar(
                           label: const [
-                            'Nearby customer sources',
-                            'Low competition',
-                            'Lot availability',
+                            'Customer generating infrastructure',
+                            'Business competition',
+                            'Commercial space availability',
                           ][index],
                           value: index == 1
                               ? 100 - widget.selected.factors[index]
@@ -2665,9 +2615,6 @@ class _CityMapPainter extends CustomPainter {
     required this.isDirectCompetitor,
     required this.trafficSources,
     required this.trafficWeight,
-    required this.hazards,
-    required this.hazardRules,
-    required this.screening,
     this.focusBarangay,
     this.focusedLot,
     this.alternativeIds = const {},
@@ -2679,13 +2626,6 @@ class _CityMapPainter extends CustomPainter {
   /// Foot-traffic sources to draw (already filtered for the business).
   final List<TrafficSource> trafficSources;
   final double Function(TrafficKind kind) trafficWeight;
-
-  /// Hazards to draw with their safe-distance rings.
-  final List<HazardSite> hazards;
-  final HazardRules hazardRules;
-
-  /// Whether blocks ruled out by hazards are drawn hatched.
-  final bool screening;
 
   final CityData city;
   final List<SiteCell> cells;
@@ -2737,10 +2677,6 @@ class _CityMapPainter extends CustomPainter {
           ),
           const Radius.circular(4),
         );
-        if (screening && cell.isUnsuitable) {
-          _paintHatched(canvas, cellRect);
-          continue;
-        }
         canvas.drawRRect(
           cellRect,
           Paint()
@@ -2750,6 +2686,27 @@ class _CityMapPainter extends CustomPainter {
                       ? 0.74
                       : 0.74 * (0.4 + 0.6 * cell.fit),
                 ),
+        );
+        final blockScore = isAlternative ? cell.openScore : cell.score;
+        final scoreLabel = TextPainter(
+          text: TextSpan(
+            text: '$blockScore',
+            style: const TextStyle(
+              color: Color(0xFF173B2D),
+              fontSize: 6.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout(maxWidth: gridCellSize - 2);
+        scoreLabel.paint(
+          canvas,
+          Offset(
+            cell.x * gridCellSize + 1 + (gridCellSize - 2 - scoreLabel.width) / 2,
+            cell.y * gridCellSize + 1 + (gridCellSize - 2 - scoreLabel.height) / 2,
+          ),
         );
         if (isAlternative) {
           canvas.drawRRect(
@@ -2768,26 +2725,6 @@ class _CityMapPainter extends CustomPainter {
           );
         }
       }
-    }
-    for (final hazard in hazards) {
-      final color = Color(hazard.kind.colorValue);
-      final reach =
-          (hazardRules[hazard.kind]?.reachMeters ?? 0) /
-          metersPerCell *
-          gridCellSize;
-      canvas.drawCircle(
-        hazard.location,
-        reach,
-        Paint()..color = color.withValues(alpha: 0.10),
-      );
-      canvas.drawCircle(
-        hazard.location,
-        reach,
-        Paint()
-          ..color = color.withValues(alpha: 0.7)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.7,
-      );
     }
     for (final source in trafficSources) {
       final color = Color(source.kind.colorValue);
@@ -2863,24 +2800,6 @@ class _CityMapPainter extends CustomPainter {
             ..strokeWidth = 1.6,
         );
       }
-    }
-    for (final hazard in hazards) {
-      final c = hazard.location;
-      final triangle = Path()
-        ..moveTo(c.dx, c.dy - 5.5)
-        ..lineTo(c.dx + 5.5, c.dy + 4)
-        ..lineTo(c.dx - 5.5, c.dy + 4)
-        ..close();
-      canvas.drawPath(triangle, Paint()..color = Color(hazard.kind.colorValue));
-      canvas.drawPath(
-        triangle,
-        Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1
-          ..strokeJoin = StrokeJoin.round,
-      );
-      _paintGlyph(canvas, '!', Offset(c.dx, c.dy + 0.6), 5.6);
     }
     canvas.restore();
 
@@ -2967,25 +2886,6 @@ class _CityMapPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
-    canvas.restore();
-  }
-
-  /// Grey diagonal hatching marks a block that is too close to a hazard.
-  void _paintHatched(Canvas canvas, RRect rect) {
-    canvas.save();
-    canvas.clipRRect(rect);
-    canvas.drawRRect(rect, Paint()..color = const Color(0xFFD3DAD5));
-    final stripe = Paint()
-      ..color = const Color(0xFF7D8A83)
-      ..strokeWidth = 1.1;
-    final box = rect.outerRect;
-    for (var d = -box.height; d < box.width; d += 3.6) {
-      canvas.drawLine(
-        Offset(box.left + d, box.bottom),
-        Offset(box.left + d + box.height, box.top),
-        stripe,
-      );
-    }
     canvas.restore();
   }
 
@@ -3215,15 +3115,13 @@ class _MapControl extends StatelessWidget {
 }
 
 class _ScoreLegend extends StatelessWidget {
-  const _ScoreLegend({this.showHazard = false});
-
-  final bool showHazard;
+  const _ScoreLegend();
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 128,
-      padding: const EdgeInsets.all(9),
+      width: 108,
+      padding: const EdgeInsets.all(7),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(12),
@@ -3234,11 +3132,11 @@ class _ScoreLegend extends StatelessWidget {
         children: [
           const Text(
             'Site score',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 10),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Container(
-            height: 8,
+            height: 6,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(4),
               gradient: const LinearGradient(
@@ -3259,7 +3157,7 @@ class _ScoreLegend extends StatelessWidget {
                   'Lowest',
                   maxLines: 1,
                   overflow: TextOverflow.clip,
-                  style: TextStyle(fontSize: 9, color: mute),
+                  style: TextStyle(fontSize: 8, color: mute),
                 ),
               ),
               Expanded(
@@ -3268,37 +3166,12 @@ class _ScoreLegend extends StatelessWidget {
                   maxLines: 1,
                   textAlign: TextAlign.end,
                   overflow: TextOverflow.clip,
-                  style: TextStyle(fontSize: 9, color: mute),
+                  style: TextStyle(fontSize: 8, color: mute),
                 ),
               ),
             ],
           ),
-          if (showHazard)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD3DAD5),
-                      borderRadius: BorderRadius.circular(2),
-                      border: Border.all(color: const Color(0xFF7D8A83)),
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  const Expanded(
-                    child: Text(
-                      'Too close to hazard',
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      style: TextStyle(fontSize: 9, color: mute),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+
         ],
       ),
     );
@@ -3306,41 +3179,6 @@ class _ScoreLegend extends StatelessWidget {
 }
 
 /// Explains why a block is ruled out or flagged, with the distances.
-class _SafetyNote extends StatelessWidget {
-  const _SafetyNote({required this.assessment});
-
-  final SafetyAssessment assessment;
-
-  @override
-  Widget build(BuildContext context) {
-    final bad = assessment.isUnsuitable;
-    final color = bad ? const Color(0xFFB3382C) : const Color(0xFF8A6A12);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(
-        color: bad ? const Color(0xFFFBE9E7) : const Color(0xFFFFF4D6),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            bad ? 'Not recommended' : 'Caution',
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          for (final reason in assessment.reasons)
-            Text(reason, style: const TextStyle(fontSize: 11.5, color: ink)),
-        ],
-      ),
-    );
-  }
-}
-
 class _FactorBar extends StatelessWidget {
   const _FactorBar({required this.label, required this.value});
 
@@ -3426,11 +3264,6 @@ class _RatingPill extends StatelessWidget {
 String _capitalizeFirst(String text) =>
     text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
-String _hazardRuleText(HazardBuffer buffer) => buffer.unsuitableWithin > 0
-    ? 'Not suitable within ${buffer.unsuitableWithin} m. '
-          'Caution up to ${buffer.cautionWithin} m'
-    : 'Caution within ${buffer.cautionWithin} m';
-
 void _showMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -3509,13 +3342,6 @@ class _LegendsPage extends StatelessWidget {
             style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
           ),
         ),
-        _InfoCard(
-          title: 'Hazards',
-          child: Text(
-            'Environmental risks such as dumpsites, chemical plants, sewage facilities, and flood-prone zones. Safety buffers and hatched warning zones screen out unsuitable locations.',
-            style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
-          ),
-        ),
       ],
     );
   }
@@ -3528,7 +3354,6 @@ class _ComparePage extends StatelessWidget {
     required this.city,
     required this.result,
     required this.profile,
-    required this.hazardScreening,
     required this.sources,
     required this.schoolRadius,
     required this.ids,
@@ -3543,7 +3368,6 @@ class _ComparePage extends StatelessWidget {
   final CityData city;
   final ScoringResult result;
   final BusinessProfile profile;
-  final bool hazardScreening;
   final Set<TrafficKind>? sources;
   final double schoolRadius;
   final List<String> ids;
@@ -3559,10 +3383,8 @@ class _ComparePage extends StatelessWidget {
   final VoidCallback onAddLocation;
 
   static const _letters = ['A', 'B', 'C'];
-  static const _ruledOut = Color(0xFF6B7A72);
 
-  Color _badgeColor(SiteCell cell) =>
-      cell.isUnsuitable ? _ruledOut : heatColor(cell.heat);
+  Color _badgeColor(SiteCell cell) => heatColor(cell.heat);
 
   Widget _badge(String letter, Color color, {Color textColor = Colors.white}) =>
       Container(
@@ -3585,7 +3407,6 @@ class _ComparePage extends StatelessWidget {
 
   /// A block's letter, name and big score. The best block is outlined.
   Widget _scoreCard(int index, SiteCell cell, {required bool best}) {
-    final bad = cell.isUnsuitable;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
     );
@@ -3655,30 +3476,20 @@ class _ComparePage extends StatelessWidget {
                     TextSpan(
                       children: [
                         TextSpan(
-                          text: bad ? '–' : '${cell.score}',
+                          text: '${cell.score}',
                           style: const TextStyle(
                             fontSize: 34,
                             height: 1.1,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        if (!bad)
-                          const TextSpan(
-                            text: ' / 100',
-                            style: TextStyle(color: mute, fontSize: 12),
-                          ),
+                        const TextSpan(
+                          text: ' / 100',
+                          style: TextStyle(color: mute, fontSize: 12),
+                        ),
                       ],
                     ),
                   ),
-                  if (bad)
-                    const Text(
-                      'Not suitable',
-                      style: TextStyle(
-                        color: Color(0xFFB3382C),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -3733,8 +3544,8 @@ class _ComparePage extends StatelessWidget {
   /// block in a factor gets the dark bar; longer is always better.
   Widget _factorBars(List<SiteCell> cells) {
     const factors = [
-      ('Nearby customer sources', 0, false),
-      ('Low competition', 1, true),
+      ('Customer generating infrastructure', 0, false),
+      ('Business competition', 1, true),
       ('Space availability', 2, false),
     ];
     return Container(
@@ -3771,9 +3582,7 @@ class _ComparePage extends StatelessWidget {
                     _barRow(
                       _letters[i],
                       scores[i],
-                      cells[i].isUnsuitable
-                          ? const Color(0xFFB7C0BA)
-                          : (!anyWinner || wins[i])
+                      (!anyWinner || wins[i])
                           ? const Color(0xFF1E7F55)
                           : const Color(0xFF8CC3A3),
                     ),
@@ -3934,21 +3743,14 @@ class _ComparePage extends StatelessWidget {
         : compareRows(
             cells: cells,
             stats: stats,
-            screening: hazardScreening,
             verdictOf: (score) => _scoreLabel(score).$1,
           );
     final summary = count < 2
         ? const <String>[]
-        : compareSummary(cells, screening: hazardScreening);
-    final eligible = cells.where((c) => !c.isUnsuitable).toList();
-    final bestCell = count >= 2 && eligible.isNotEmpty
-        ? eligible.reduce((a, b) => b.score > a.score ? b : a)
+        : compareSummary(cells);
+    final bestCell = count >= 2
+        ? cells.reduce((a, b) => b.score > a.score ? b : a)
         : null;
-    final flagged = [
-      for (var i = 0; i < cells.length; i++)
-        if (hazardScreening && cells[i].safety.findings.isNotEmpty) i,
-    ];
-
     return Column(
       children: [
         Expanded(
@@ -4009,15 +3811,6 @@ class _ComparePage extends StatelessWidget {
                   )
                 else ...[
                   _factorBars(cells),
-                  for (final i in flagged) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      '${_letters[i]} · ${cells[i].zone}',
-                      style: const TextStyle(color: mute, fontSize: 12),
-                    ),
-                    const SizedBox(height: 4),
-                    _SafetyNote(assessment: cells[i].safety),
-                  ],
                   const SizedBox(height: 14),
                   _InfoCard(
                     title: 'Decision recommendation',
@@ -4479,8 +4272,8 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
 
   @override
   Widget build(BuildContext context) {
-    // Every listing shows one of the sample storefront photos.
-    final photos = [_sampleListingPhoto(widget.lot)];
+    // Use only listing photos supplied by the website.
+    final photos = widget.lot.photos;
     final Widget content;
     if (photos.isEmpty) {
       content = _placeholder;
@@ -5162,13 +4955,11 @@ class _SavedPageState extends State<_SavedPage> {
                 height: 44,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: cell.isUnsuitable
-                      ? const Color(0xFF6B7A72)
-                      : heatColor(cell.heat),
+                  color: heatColor(cell.heat),
                   borderRadius: BorderRadius.circular(13),
                 ),
                 child: Text(
-                  cell.isUnsuitable ? '–' : '${cell.score}',
+                  '${cell.score}',
                   style: const TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,

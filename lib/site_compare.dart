@@ -153,7 +153,6 @@ String siteLabel(SiteCell cell) => cell.zone;
 List<CompareRow> compareRows({
   required List<SiteCell> cells,
   required List<SiteStats> stats,
-  required bool screening,
   required String Function(int score) verdictOf,
 }) {
   assert(cells.length == stats.length);
@@ -163,17 +162,12 @@ List<CompareRow> compareRows({
   return [
     CompareRow(
       label: 'Overall',
-      values: [
-        for (final c in cells) c.isUnsuitable ? '–' : '${c.score}/100',
-      ],
-      scores: each((i) => cells[i].isUnsuitable ? -1 : cells[i].score),
+      values: [for (final c in cells) '${c.score}/100'],
+      scores: each((i) => cells[i].score),
     ),
     CompareRow(
       label: 'Verdict',
-      values: [
-        for (final c in cells)
-          c.isUnsuitable ? 'Not suitable' : verdictOf(c.score),
-      ],
+      values: [for (final c in cells) verdictOf(c.score)],
     ),
     CompareRow(
       label: 'Nearby infra',
@@ -214,17 +208,10 @@ class _Gap {
 }
 
 /// A few plain sentences about which block is best and why the others trail.
-List<String> compareSummary(List<SiteCell> cells, {required bool screening}) {
-  final ok = cells.where((c) => !c.isUnsuitable).toList();
-  if (ok.isEmpty) {
-    return const [
-      'Every site here is too close to a hazard for this business. Try other blocks, or check the safety distances under Scoring and safety (the sliders button on the map).',
-    ];
-  }
-  final best = ok.reduce((a, b) => b.score > a.score ? b : a);
+List<String> compareSummary(List<SiteCell> cells) {
+  final best = cells.reduce((a, b) => b.score > a.score ? b : a);
   final lines = <String>[
-    '${siteLabel(best)} has the highest score at ${best.score}/100'
-        '${screening && best.safety.isCaution ? ', but check the hazard nearby before visiting' : ''}.',
+    '${siteLabel(best)} has the highest score at ${best.score}/100.',
   ];
   final gaps = [
     _Gap('weaker nearby customer sources', 'nearby customer sources', (c) => c.factors[0].round()),
@@ -237,10 +224,6 @@ List<String> compareSummary(List<SiteCell> cells, {required bool screening}) {
   ];
   for (final c in cells) {
     if (identical(c, best)) continue;
-    if (c.isUnsuitable) {
-      lines.add('${siteLabel(c)} is ruled out. ${c.safety.reasons.first}.');
-      continue;
-    }
     // Biggest shortfall first; ties keep the table order.
     final order = [
       for (var i = 0; i < gaps.length; i++)
@@ -254,9 +237,6 @@ List<String> compareSummary(List<SiteCell> cells, {required bool screening}) {
         '${worst.diff >= 8 ? ', mostly from ${worst.gap.weaker}' : ''}.';
     if (lead.diff <= -8) {
       text += ' It is better than ${siteLabel(best)} for ${lead.gap.better}.';
-    }
-    if (screening && c.safety.isCaution) {
-      text += ' Hazard caution: ${c.safety.reasons.first}.';
     }
     lines.add(text);
   }

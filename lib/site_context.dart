@@ -1,17 +1,7 @@
-/// Rules for the two extra heatmap inputs ported from the HTML mockup:
+/// Rules and weights for customer generating infrastructure.
 ///
-///  * **Foot-traffic sources**: other establishments (markets, factories,
-///    churches, terminals, offices, malls, ...) that bring customers to a
-///    business. How much each kind counts depends on the business.
-///  * **Hazard screening**: dumpsites, sewage, chemical plants and flood-prone
-///    areas. Blocks too close to one are ruled out; blocks a little further
-///    away get a caution and a lower score. The safe distance depends on the
-///    business.
-///
-/// This file has no Flutter imports so the rules can be tested on their own.
-/// All weights and distances are prototype assumptions carried over from the
-/// mockup. They are not verified rules and must be checked with city zoning,
-/// the health office and flood maps before anyone relies on them.
+/// This file has no Flutter imports so the scoring rules can be tested on their
+/// own. The weights are prototype assumptions carried over from the mockup.
 library;
 
 import 'dart:convert';
@@ -48,18 +38,7 @@ enum TrafficKind {
   String count(int n) => '$n ${n == 1 ? singular : plural}';
 }
 
-/// Kinds of places that make a block unsafe or unclean for a business.
-enum HazardKind {
-  dump('Dumpsite or waste facility', 0xFF7A4B2A),
-  sewage('Sewage plant or creek', 0xFF7A3FA0),
-  chem('Chemical or industrial plant', 0xFFB3382C),
-  flood('Flood-prone area', 0xFF2F5FD0);
 
-  const HazardKind(this.label, this.colorValue);
-
-  final String label;
-  final int colorValue;
-}
 
 // ---------------------------------------------------------------------------
 // Foot-traffic weights
@@ -216,172 +195,7 @@ const Map<BusinessCategory, _W> _categoryWeights = {
 Map<TrafficKind, double> trafficWeightsFor(BusinessType type) =>
     _typeWeights[type.id] ?? _categoryWeights[type.category] ?? const {};
 
-// ---------------------------------------------------------------------------
-// Hazard rules
-// ---------------------------------------------------------------------------
 
-/// Distances in metres for one hazard kind. 0 means "no limit of this kind".
-class HazardBuffer {
-  const HazardBuffer(this.unsuitableWithin, this.cautionWithin);
-
-  /// A block this close (or closer) is ruled out.
-  final int unsuitableWithin;
-
-  /// A block this close (or closer) gets a caution.
-  final int cautionWithin;
-
-  bool get isActive => unsuitableWithin > 0 || cautionWithin > 0;
-
-  /// The widest distance that matters; used to draw the buffer on the map.
-  int get reachMeters => unsuitableWithin > 0 ? unsuitableWithin : cautionWithin;
-}
-
-typedef HazardRules = Map<HazardKind, HazardBuffer>;
-
-/// Food-handling businesses (the mockup's food, tea, carinderia, sari-sari).
-const HazardRules foodHandlingHazardRules = {
-  HazardKind.dump: HazardBuffer(250, 400),
-  HazardKind.sewage: HazardBuffer(200, 350),
-  HazardKind.chem: HazardBuffer(250, 400),
-  HazardKind.flood: HazardBuffer(200, 350),
-};
-
-/// Pharmacies and clinics (the mockup's pharmacy).
-const HazardRules healthHazardRules = {
-  HazardKind.dump: HazardBuffer(200, 350),
-  HazardKind.sewage: HazardBuffer(0, 250),
-  HazardKind.chem: HazardBuffer(200, 350),
-  HazardKind.flood: HazardBuffer(200, 350),
-};
-
-/// General shops and services (the mockup's laundry).
-const HazardRules generalHazardRules = {
-  HazardKind.dump: HazardBuffer(0, 250),
-  HazardKind.sewage: HazardBuffer(0, 250),
-  HazardKind.chem: HazardBuffer(200, 350),
-  HazardKind.flood: HazardBuffer(200, 350),
-};
-
-/// Robust trades that tolerate more (the mockup's hardware store).
-const HazardRules robustHazardRules = {
-  HazardKind.dump: HazardBuffer(0, 250),
-  HazardKind.sewage: HazardBuffer(0, 0),
-  HazardKind.chem: HazardBuffer(0, 250),
-  HazardKind.flood: HazardBuffer(0, 300),
-};
-
-const Set<String> _foodHandlingRetail = {
-  'Sari-sari store',
-  'Mini grocery',
-  'Water refilling',
-};
-const Set<String> _healthTypes = {'Pharmacy'};
-const Set<String> _robustTypes = {'Hardware', 'Auto parts'};
-
-/// Safe distances for [type].
-HazardRules hazardRulesFor(BusinessType type) {
-  if (type.category.isFood || _foodHandlingRetail.contains(type.id)) {
-    return foodHandlingHazardRules;
-  }
-  if (_healthTypes.contains(type.id)) return healthHazardRules;
-  if (_robustTypes.contains(type.id)) return robustHazardRules;
-  return generalHazardRules;
-}
-
-enum SafetyLevel {
-  clear('Clear'),
-  caution('Caution'),
-  unsuitable('Unsuitable');
-
-  const SafetyLevel(this.label);
-
-  final String label;
-}
-
-/// The nearest hazard of one kind that matters for a block.
-class HazardFinding {
-  const HazardFinding({
-    required this.kind,
-    required this.meters,
-    required this.limit,
-    required this.severe,
-  });
-
-  final HazardKind kind;
-
-  /// Distance from the block centre to the nearest hazard of this kind,
-  /// rounded to 10 m.
-  final int meters;
-
-  /// The distance the rule asks to keep (severe) or to be careful within.
-  final int limit;
-  final bool severe;
-
-  String get text => severe
-      ? '${kind.label}, about $meters m away (keep $limit m or more)'
-      : '${kind.label} nearby, about $meters m away';
-}
-
-class SafetyAssessment {
-  const SafetyAssessment(this.level, this.findings);
-
-  static const clear = SafetyAssessment(SafetyLevel.clear, []);
-
-  final SafetyLevel level;
-
-  /// Severe findings first, then cautions.
-  final List<HazardFinding> findings;
-
-  bool get isUnsuitable => level == SafetyLevel.unsuitable;
-  bool get isCaution => level == SafetyLevel.caution;
-  List<String> get reasons => [for (final f in findings) f.text];
-}
-
-/// Checks one block against [rules].
-///
-/// [nearestMeters] gives the distance in metres from the block centre to the
-/// closest hazard of a kind, or `double.infinity` when there is none.
-SafetyAssessment assessSafety(
-  HazardRules rules,
-  double Function(HazardKind kind) nearestMeters,
-) {
-  var level = SafetyLevel.clear;
-  final severe = <HazardFinding>[];
-  final warnings = <HazardFinding>[];
-  for (final kind in HazardKind.values) {
-    final buffer = rules[kind];
-    if (buffer == null || !buffer.isActive) continue;
-    final raw = nearestMeters(kind);
-    if (!raw.isFinite) continue;
-    final meters = (raw / 10).round() * 10;
-    if (buffer.unsuitableWithin > 0 && meters <= buffer.unsuitableWithin) {
-      level = SafetyLevel.unsuitable;
-      severe.add(
-        HazardFinding(
-          kind: kind,
-          meters: meters,
-          limit: buffer.unsuitableWithin,
-          severe: true,
-        ),
-      );
-    } else if (meters <= buffer.cautionWithin) {
-      if (level == SafetyLevel.clear) level = SafetyLevel.caution;
-      warnings.add(
-        HazardFinding(
-          kind: kind,
-          meters: meters,
-          limit: buffer.cautionWithin,
-          severe: false,
-        ),
-      );
-    }
-  }
-  if (level == SafetyLevel.clear) return SafetyAssessment.clear;
-  return SafetyAssessment(level, [...severe, ...warnings]);
-}
-
-/// Score multiplier for a block with a hazard caution.
-const double cautionScoreFactor = 0.85;
 
 // ---------------------------------------------------------------------------
 // Classifying OSM infrastructure records
@@ -389,11 +203,9 @@ const double cautionScoreFactor = 0.85;
 
 /// What a website infrastructure record means for the heatmap.
 class InfrastructureRole {
-  const InfrastructureRole.traffic(TrafficKind this.traffic) : hazard = null;
-  const InfrastructureRole.hazard(HazardKind this.hazard) : traffic = null;
+  const InfrastructureRole.traffic(this.traffic);
 
-  final TrafficKind? traffic;
-  final HazardKind? hazard;
+  final TrafficKind traffic;
 }
 
 Set<String> _tokens(String? tagsJson) {
@@ -430,8 +242,8 @@ bool _mentionsExact(String text, Iterable<String> words) => words.any(
   (word) => RegExp('\\b${RegExp.escape(word)}\\b').hasMatch(text),
 );
 
-/// Decides whether an OSM record is a hazard, a foot-traffic source or
-/// neither. Schools return null because the school layer already covers them.
+/// Decides whether an OSM record is a customer source or neither. Schools
+/// return null because the school layer already covers them.
 ///
 /// The website's category names are not documented, so this reads the OSM tags
 /// first and falls back to the amenity, subcategory and name text.
@@ -449,34 +261,6 @@ InfrastructureRole? classifyInfrastructure({
       .replaceAll('_', ' ');
   final title = (name ?? '').toLowerCase();
   final text = '$label $title';
-
-  // Hazards first, so a "chemical plant" is not counted as a factory.
-  if (_has(t, ['landuse=landfill', 'amenity=waste_disposal']) ||
-      _has(t, ['amenity=waste_transfer_station']) ||
-      _mentions(text, ['dumpsite', 'dump site', 'landfill'])) {
-    return const InfrastructureRole.hazard(HazardKind.dump);
-  }
-  if (_has(t, ['man_made=wastewater_plant', 'man_made=sewage_works']) ||
-      _mentions(text, [
-        'sewage',
-        'wastewater',
-        'septic',
-        'cesspool',
-        'sewer',
-        'creek',
-        'estero',
-      ])) {
-    return const InfrastructureRole.hazard(HazardKind.sewage);
-  }
-  if (_has(t, ['industrial=chemical', 'industrial=oil', 'industrial=gas']) ||
-      _has(t, ['man_made=storage_tank', 'man_made=petroleum_well']) ||
-      _mentions(text, ['chemical', 'refinery', 'petrochem', 'fuel depot'])) {
-    return const InfrastructureRole.hazard(HazardKind.chem);
-  }
-  if (_has(t, ['hazard=flood', 'flood_prone=yes', 'natural=wetland']) ||
-      _mentions(text, ['flood'])) {
-    return const InfrastructureRole.hazard(HazardKind.flood);
-  }
 
   if (_has(t, ['amenity=school', 'amenity=kindergarten']) ||
       _has(t, ['amenity=college', 'amenity=university']) ||

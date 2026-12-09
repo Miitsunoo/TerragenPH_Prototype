@@ -4256,19 +4256,15 @@ class _MessagePageState extends State<_MessagePage> {
               ),
               const SizedBox(height: 8),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: _button(
-                    'Delete',
-                    () => widget.onDeleteInquiry(index),
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: _InquiryAction(key: ValueKey(index), index: index, inquiries: widget.inquiries, update: widget.onSetInquiry),
-                ),
-              ],
+            _InquiryAction(
+              key: ValueKey(index),
+              index: index,
+              inquiries: widget.inquiries,
+              update: widget.onSetInquiry,
+              secondary: _button(
+                'Delete',
+                () => widget.onDeleteInquiry(index),
+              ),
             ),
           ],
         ),
@@ -4936,35 +4932,29 @@ class _ListingDetailsPageState extends State<_ListingDetailsPage> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        widget.onToggleSave(widget.index);
-                        setState(() {});
-                      },
-                      icon: Icon(
-                        saved
-                            ? Icons.bookmark_rounded
-                            : Icons.bookmark_border_rounded,
-                        size: 20,
-                      ),
-                      label: Text(saved ? 'Saved' : 'Save'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: forest,
-                        side: const BorderSide(color: line),
-                        minimumSize: const Size.fromHeight(50),
-                      ),
-                    ),
+              child: _InquiryAction(
+                key: ValueKey(widget.index),
+                index: widget.index,
+                inquiries: widget.inquiries,
+                update: widget.onSetInquiry,
+                secondary: OutlinedButton.icon(
+                  onPressed: () {
+                    widget.onToggleSave(widget.index);
+                    setState(() {});
+                  },
+                  icon: Icon(
+                    saved
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                    size: 20,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 3,
-                    child: _InquiryAction(key: ValueKey(widget.index), index: widget.index, inquiries: widget.inquiries, update: widget.onSetInquiry),
+                  label: Text(saved ? 'Saved' : 'Save'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: forest,
+                    side: const BorderSide(color: line),
+                    minimumSize: const Size.fromHeight(50),
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -4975,7 +4965,9 @@ class _ListingDetailsPageState extends State<_ListingDetailsPage> {
 }
 
 class _InquiryAction extends StatefulWidget {
-  const _InquiryAction({super.key, required this.index, required this.inquiries, required this.update});
+  const _InquiryAction({super.key, required this.index, required this.inquiries, required this.update, required this.secondary});
+
+  final Widget secondary;
 
   final int index;
   final Map<int, bool> inquiries;
@@ -4991,36 +4983,46 @@ class _InquiryActionState extends State<_InquiryAction> {
   Future<void> submit(bool send) async {
     if (busy) return;
     setState(() => busy = true);
-    final error = await widget.update(widget.index, send);
-    if (!mounted) return;
-    setState(() => busy = false);
-    if (error == null || ModalRoute.of(context)?.isCurrent != true) return;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: Text(send ? 'Couldn’t send inquiry' : 'Couldn’t withdraw inquiry'),
-        content: Text(error),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
+    try {
+      final error = await widget.update(widget.index, send);
+      if (error == null || !mounted || ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: Text(send ? 'Couldn’t send inquiry' : 'Couldn’t withdraw inquiry'),
+          content: Text(error),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final sent = widget.inquiries[widget.index] == true;
-    return FilledButton(
-      onPressed: busy ? null : () => submit(!sent),
-      child: Text(busy ? 'Please wait…' : sent ? 'Inquiry sent · Unsend' : 'Send inquiry'),
+    return Row(
+      children: [
+        Expanded(child: widget.secondary),
+        const SizedBox(width: 9),
+        Expanded(
+          child: FilledButton(
+            onPressed: busy ? null : () => submit(!sent),
+            child: Text(busy ? 'Please wait…' : sent ? 'Inquiry sent · Unsend' : 'Send inquiry'),
+          ),
+        ),
+      ],
     );
-  }
-}
+  }}
 
 class _StorefrontPainter extends CustomPainter {
   const _StorefrontPainter(this.seed);
@@ -5209,7 +5211,7 @@ class _SavedPageState extends State<_SavedPage> {
   Widget _listingCard(
     int index, {
     String? note,
-    required List<Widget> actions,
+    required Widget actions,
   }) {
     final lot = widget.city.lots[index];
     return Card(
@@ -5268,14 +5270,7 @@ class _SavedPageState extends State<_SavedPage> {
               Text(note, style: const TextStyle(color: mute, fontSize: 12)),
             ],
             const SizedBox(height: 10),
-            Row(
-              children: [
-                for (var i = 0; i < actions.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 9),
-                  Expanded(child: actions[i]),
-                ],
-              ],
-            ),
+            actions,
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
@@ -5355,10 +5350,13 @@ class _SavedPageState extends State<_SavedPage> {
                   note: widget.inquiries[index] == true
                       ? 'Inquiry sent. See the Message tab.'
                       : null,
-                  actions: [
-                    _outlined('Remove', () => widget.onRemoveListing(index)),
-                    _InquiryAction(key: ValueKey(index), index: index, inquiries: widget.inquiries, update: widget.onSetInquiry),
-                  ],
+                  actions: _InquiryAction(
+                    key: ValueKey(index),
+                    index: index,
+                    inquiries: widget.inquiries,
+                    update: widget.onSetInquiry,
+                    secondary: _outlined('Remove', () => widget.onRemoveListing(index)),
+                  ),
                 ),
             ];
     } else {
@@ -6110,33 +6108,29 @@ class _CommercialLotsSheet extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () => _openListingDetails(
-                                    context,
-                                    city: city,
-                                    lot: listing.lot,
-                                    index: listing.index,
-                                    savedListings: savedListings,
-                                    inquiries: inquiries,
-                                    onToggleSave: onSaveListing,
-                                    onSetInquiry: onSetInquiry,
-                                    onSelectCategory: onSelectCategoryFilter,
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: forest,
-                                    side: const BorderSide(color: line),
-                                  ),
-                                  child: const Text('View details'),
-                                ),
+                          _InquiryAction(
+                            key: ValueKey(listing.index),
+                            index: listing.index,
+                            inquiries: inquiries,
+                            update: onSetInquiry,
+                            secondary: OutlinedButton(
+                              onPressed: () => _openListingDetails(
+                                context,
+                                city: city,
+                                lot: listing.lot,
+                                index: listing.index,
+                                savedListings: savedListings,
+                                inquiries: inquiries,
+                                onToggleSave: onSaveListing,
+                                onSetInquiry: onSetInquiry,
+                                onSelectCategory: onSelectCategoryFilter,
                               ),
-                              const SizedBox(width: 9),
-                              Expanded(
-                                child: _InquiryAction(key: ValueKey(listing.index), index: listing.index, inquiries: inquiries, update: onSetInquiry),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: forest,
+                                side: const BorderSide(color: line),
                               ),
-                            ],
+                              child: const Text('View details'),
+                            ),
                           ),
                         ],
                       ),

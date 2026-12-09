@@ -75,8 +75,8 @@ flowchart LR
    When remote records cover a kind, they replace that kind's bundled sample
    points; otherwise the fallback samples remain.
 5. `SiteScorer` calculates block scores locally using schools, weighted
-   competitors, open lots and selected traffic sources. The Map presents the
-   heatmap and selected-block details.
+   competitors, open lots and selected traffic sources. The Map overlays the
+   heatmap and selected-block details on OpenStreetMap tiles.
 6. Users can add up to three blocks to Compare, adjust scoring controls in
    Model, and save sites. The app does not fetch scores from the website API.
 

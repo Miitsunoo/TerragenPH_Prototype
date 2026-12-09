@@ -41,8 +41,9 @@ in `lib/business_catalog.dart` and the scoring rules are in
 
 ## The tabs
 
-- **Map.** Shows the heatmap. The legend chips are Customer infra, Competitors
-  (same business type counts as a competitor), and Available space.
+- **Map.** Shows an OpenStreetMap basemap with the heatmap overlaid. The legend
+  chips are Customer infra, Competitors (same business type counts as a
+  competitor), and Available space.
   Tapping a block gives its suitability rating, what the grid contains (nearby
   infra, competitors, available space), and buttons to **Save site**,
   **Compare this site** and **Available space**. Available space lists the

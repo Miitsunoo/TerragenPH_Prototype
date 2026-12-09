@@ -5,7 +5,9 @@ import 'dart:ui' show FontFeature;
 
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:latlong2/latlong.dart' hide Path;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'area_info.dart';
@@ -2005,95 +2007,83 @@ class _MapPage extends StatefulWidget {
   State<_MapPage> createState() => _MapPageState();
 }
 
-class _MapPageState extends State<_MapPage> {
-  final _transform = TransformationController();
-  Size _viewport = Size.zero;
-  String? _lastSelected;
-  CommercialLot? _centeredLot;
-  bool _expandSelectedSheet = false;
+LatLng _toLatLng(MapProjection projection, Offset point) {
+  final coordinate = projection.unproject(point);
+  return LatLng(coordinate.latitude, coordinate.longitude);
+}
 
+class _MapPageState extends State<_MapPage> {
+  final _mapController = MapController();
+  CommercialLot? _centeredLot;
+  bool _mapReady = false;
+  bool _expandSelectedSheet = false;
   bool _showFarther = false;
 
   @override
   void didUpdateWidget(covariant _MapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selected.id != widget.selected.id) _showFarther = false;
-    if (_lastSelected != widget.selected.id && _viewport != Size.zero) {
-      _lastSelected = widget.selected.id;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _centerSelected());
+    if (oldWidget.selected.id != widget.selected.id) {
+      _showFarther = false;
+      if (_mapReady) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _centerSelected());
+      }
     }
   }
 
   @override
   void dispose() {
-    _transform.dispose();
+    _mapController.dispose();
     super.dispose();
   }
 
+  void _onMapReady() {
+    _mapReady = true;
+    final pinned = widget.focusedLot;
+    if (pinned == null) {
+      _centerSelected();
+    } else {
+      _centerLot(pinned);
+    }
+  }
+
   void _centerSelected() {
-    if (!mounted || _viewport == Size.zero) return;
-    final scale = _transform.value
-        .getMaxScaleOnAxis()
-        .clamp(1.0, 3.0)
-        .toDouble();
-    final mapScale = math
-        .min(_viewport.width / 360, _viewport.height / 420)
-        .toDouble();
-    final mapLeft = (_viewport.width - 360 * mapScale) / 2;
-    final mapTop = (_viewport.height - 420 * mapScale) / 2;
-    final cellCenter = Offset(
-      mapLeft + (widget.selected.x + 0.5) * gridCellSize * mapScale,
-      mapTop + (widget.selected.y + 0.5) * gridCellSize * mapScale,
+    if (!mounted || !_mapReady) return;
+    _mapController.move(
+      _toLatLng(
+        widget.city.projection,
+        Offset(
+          (widget.selected.x + 0.5) * gridCellSize,
+          (widget.selected.y + 0.5) * gridCellSize,
+        ),
+      ),
+      _mapController.camera.zoom,
     );
-    final focal = Offset(_viewport.width / 2, _viewport.height / 2);
-    _transform.value = Matrix4.identity()
-      ..translate(
-        focal.dx - cellCenter.dx * scale,
-        focal.dy - cellCenter.dy * scale,
-      )
-      ..scale(scale);
   }
 
   /// Zooms in on a listing's exact location.
   void _centerLot(CommercialLot lot) {
-    if (!mounted || _viewport == Size.zero) return;
-    const scale = 2.6;
-    final mapScale = math
-        .min(_viewport.width / 360, _viewport.height / 420)
-        .toDouble();
-    final mapLeft = (_viewport.width - 360 * mapScale) / 2;
-    final mapTop = (_viewport.height - 420 * mapScale) / 2;
-    final point = Offset(
-      mapLeft + lot.location.dx * mapScale,
-      mapTop + lot.location.dy * mapScale,
+    if (!mounted || !_mapReady) return;
+    final coordinate = widget.city.projection.unproject(lot.location);
+    _mapController.move(
+      LatLng(coordinate.latitude, coordinate.longitude),
+      math.max(_mapController.camera.zoom, 15).toDouble(),
     );
-    final focal = Offset(_viewport.width / 2, _viewport.height / 2 - 30);
-    _transform.value = Matrix4.identity()
-      ..translate(focal.dx - point.dx * scale, focal.dy - point.dy * scale)
-      ..scale(scale);
   }
 
   void _zoom(double amount) {
-    final currentScale = _transform.value.getMaxScaleOnAxis();
-    final nextScale = (currentScale + amount).clamp(1.0, 3.0).toDouble();
-    final focal = Offset(_viewport.width / 2, _viewport.height / 2);
-    final scenePoint = _transform.toScene(focal);
-    _transform.value = Matrix4.identity()
-      ..translate(
-        focal.dx - scenePoint.dx * nextScale,
-        focal.dy - scenePoint.dy * nextScale,
-      )
-      ..scale(nextScale);
+    if (!_mapReady) return;
+    final camera = _mapController.camera;
+    final zoom = (camera.zoom + amount).clamp(11.0, 19.0).toDouble();
+    _mapController.move(camera.center, zoom);
   }
 
-  void _tapMap(Offset position, Size size) {
-    final mapScale = math.min(size.width / 360, size.height / 420).toDouble();
-    final left = (size.width - 360 * mapScale) / 2;
-    final top = (size.height - 420 * mapScale) / 2;
-    final x = (position.dx - left) / mapScale;
-    final y = (position.dy - top) / mapScale;
-    final cellX = (x / gridCellSize).floor();
-    final cellY = (y / gridCellSize).floor();
+  void _tapMap(LatLng point) {
+    final projected = widget.city.projection.project(
+      point.latitude,
+      point.longitude,
+    );
+    final cellX = (projected.dx / gridCellSize).floor();
+    final cellY = (projected.dy / gridCellSize).floor();
     final id = '$cellX-$cellY';
     if (widget.result.cell(id) != null) {
       widget.onSelectCell(id);
@@ -2185,7 +2175,6 @@ class _MapPageState extends State<_MapPage> {
     final nearbyText = kindSummary(stats.kinds, 4);
     return LayoutBuilder(
       builder: (context, constraints) {
-        _viewport = Size(constraints.maxWidth, constraints.maxHeight);
         final pinned = widget.focusedLot;
         if (pinned != _centeredLot) {
           _centeredLot = pinned;
@@ -2198,35 +2187,48 @@ class _MapPageState extends State<_MapPage> {
         return Stack(
           children: [
             Positioned.fill(
-              child: InteractiveViewer(
-                transformationController: _transform,
-                minScale: 1,
-                maxScale: 3,
-                boundaryMargin: const EdgeInsets.all(120),
-                child: SizedBox(
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapUp: (details) => _tapMap(
-                      details.localPosition,
-                      Size(constraints.maxWidth, constraints.maxHeight),
-                    ),
-                    child: CustomPaint(
-                      painter: _CityMapPainter(
-                        city: widget.city,
-                        cells: widget.result.cells,
-                        selected: widget.selected,
-                        focusedLot: widget.focusedLot,
-                        layers: effectiveLayers,
-                        focusBarangay: widget.result.focusBarangay,
-                        isDirectCompetitor: widget.profile.isDirectCompetitor,
-                        trafficSources: trafficShown,
-                        trafficWeight: widget.profile.trafficWeight,
+              child: FlutterMap(
+                mapController: _mapController,
+                options: MapOptions(
+                  initialCenter: _toLatLng(
+                    widget.city.projection,
+                    const Offset(180, 210),
+                  ),
+                  initialZoom: 12.5,
+                  minZoom: 11,
+                  maxZoom: 19,
+                  onMapReady: _onMapReady,
+                  onTap: (_, point) => _tapMap(point),
+                ),
+                children: [
+                  TileLayer(
+                    urlTemplate:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    maxNativeZoom: 19,
+                    userAgentPackageName: 'com.terragenph.terragen_ph',
+                  ),
+                  Builder(
+                    builder: (context) => IgnorePointer(
+                      child: SizedBox.expand(
+                        child: CustomPaint(
+                          painter: _CityMapPainter(
+                            camera: MapCamera.of(context),
+                            city: widget.city,
+                            cells: widget.result.cells,
+                            selected: widget.selected,
+                            focusedLot: widget.focusedLot,
+                            layers: effectiveLayers,
+                            focusBarangay: widget.result.focusBarangay,
+                            isDirectCompetitor:
+                                widget.profile.isDirectCompetitor,
+                            trafficSources: trafficShown,
+                            trafficWeight: widget.profile.trafficWeight,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
             Positioned(
@@ -2319,6 +2321,23 @@ class _MapPageState extends State<_MapPage> {
               top: isCategoryActive ? 112 : 66,
               left: 12,
               child: const _ScoreLegend(),
+            ),
+            Positioned(
+              left: 12,
+              top: isCategoryActive ? 168 : 122,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  child: Text(
+                    '© OpenStreetMap contributors',
+                    style: TextStyle(color: ink, fontSize: 9),
+                  ),
+                ),
+              ),
             ),
             Align(
               alignment: Alignment.bottomCenter,
@@ -2592,6 +2611,7 @@ class _MapPageState extends State<_MapPage> {
 
 class _CityMapPainter extends CustomPainter {
   const _CityMapPainter({
+    required this.camera,
     required this.city,
     required this.cells,
     required this.selected,
@@ -2604,6 +2624,7 @@ class _CityMapPainter extends CustomPainter {
     this.alternativeIds = const {},
   });
 
+  final MapCamera camera;
   /// Listing whose exact location is marked with a large pin.
   final CommercialLot? focusedLot;
 
@@ -2622,17 +2643,31 @@ class _CityMapPainter extends CustomPainter {
   final Set<String> alternativeIds;
   final bool Function(String storeType) isDirectCompetitor;
 
+  Offset _screenPoint(Offset point) {
+    final screen = camera.latLngToScreenPoint(_toLatLng(city.projection, point));
+    return Offset(screen.x, screen.y);
+  }
+
+  Path _cellPath(SiteCell cell) {
+    final left = cell.x * gridCellSize + 1;
+    final top = cell.y * gridCellSize + 1;
+    final right = (cell.x + 1) * gridCellSize - 1;
+    final bottom = (cell.y + 1) * gridCellSize - 1;
+    final topLeft = _screenPoint(Offset(left, top));
+    final topRight = _screenPoint(Offset(right, top));
+    final bottomRight = _screenPoint(Offset(right, bottom));
+    final bottomLeft = _screenPoint(Offset(left, bottom));
+    return Path()
+      ..moveTo(topLeft.dx, topLeft.dy)
+      ..lineTo(topRight.dx, topRight.dy)
+      ..lineTo(bottomRight.dx, bottomRight.dy)
+      ..lineTo(bottomLeft.dx, bottomLeft.dy)
+      ..close();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawColor(stage, BlendMode.src);
-    final scale = math.min(size.width / 360, size.height / 420).toDouble();
-    final left = (size.width - 360 * scale) / 2;
-    final top = (size.height - 420 * scale) / 2;
-    canvas.save();
-    canvas.translate(left, top);
-    canvas.scale(scale);
-
-    final fill = Paint()..color = const Color(0xFFF3F7EF);
+    final fill = Paint()..color = const Color(0x20F3F7EF);
     final border = Paint()
       ..color = const Color(0xFFC4D2BD)
       ..style = PaintingStyle.stroke
@@ -2652,17 +2687,9 @@ class _CityMapPainter extends CustomPainter {
     if (layers['heatmap'] ?? true) {
       for (final cell in cells) {
         final isAlternative = alternativeIds.contains(cell.id);
-        final cellRect = RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            cell.x * gridCellSize + 1,
-            cell.y * gridCellSize + 1,
-            gridCellSize - 2,
-            gridCellSize - 2,
-          ),
-          const Radius.circular(4),
-        );
-        canvas.drawRRect(
-          cellRect,
+        final cellPath = _cellPath(cell);
+        canvas.drawPath(
+          cellPath,
           Paint()
             ..color = heatColor(isAlternative ? cell.openHeat : cell.heat)
                 .withValues(
@@ -2672,15 +2699,15 @@ class _CityMapPainter extends CustomPainter {
                 ),
         );
         if (isAlternative) {
-          canvas.drawRRect(
-            cellRect,
+          canvas.drawPath(
+            cellPath,
             Paint()
               ..color = Colors.white
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2,
           );
-          canvas.drawRRect(
-            cellRect.deflate(1.4),
+          canvas.drawPath(
+            cellPath,
             Paint()
               ..color = ink
               ..style = PaintingStyle.stroke
@@ -2692,8 +2719,9 @@ class _CityMapPainter extends CustomPainter {
     for (final source in trafficSources) {
       final color = Color(source.kind.colorValue);
       final alpha = 0.55 + 0.45 * trafficWeight(source.kind);
+      final location = _screenPoint(source.location);
       final rect = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: source.location, width: 9, height: 9),
+        Rect.fromCenter(center: location, width: 9, height: 9),
         const Radius.circular(2.2),
       );
       canvas.drawRRect(rect, Paint()..color = color.withValues(alpha: alpha));
@@ -2704,20 +2732,27 @@ class _CityMapPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.1,
       );
-      _paintIcon(canvas, _iconForTrafficKind(source.kind), source.location, 6.0, Colors.white);
+      _paintIcon(
+        canvas,
+        _iconForTrafficKind(source.kind),
+        location,
+        6.0,
+        Colors.white,
+      );
     }
     if (layers['schools'] ?? false) {
       for (final school in city.schools) {
+        final location = _screenPoint(school.location);
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromCenter(center: school.location, width: 10, height: 10),
+            Rect.fromCenter(center: location, width: 10, height: 10),
             const Radius.circular(2.5),
           ),
           Paint()..color = forest,
         );
         canvas.drawRRect(
           RRect.fromRectAndRadius(
-            Rect.fromCenter(center: school.location, width: 10, height: 10),
+            Rect.fromCenter(center: location, width: 10, height: 10),
             const Radius.circular(2.5),
           ),
           Paint()
@@ -2725,16 +2760,17 @@ class _CityMapPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.6,
         );
-        _paintIcon(canvas, Icons.school_rounded, school.location, 6.5, Colors.white);
+        _paintIcon(canvas, Icons.school_rounded, location, 6.5, Colors.white);
       }
     }
     if (layers['businesses'] ?? false) {
       for (final business in city.businesses) {
+        final location = _screenPoint(business.location);
         final path = Path()
-          ..moveTo(business.location.dx, business.location.dy - 5)
-          ..lineTo(business.location.dx + 5, business.location.dy)
-          ..lineTo(business.location.dx, business.location.dy + 5)
-          ..lineTo(business.location.dx - 5, business.location.dy)
+          ..moveTo(location.dx, location.dy - 5)
+          ..lineTo(location.dx + 5, location.dy)
+          ..lineTo(location.dx, location.dy + 5)
+          ..lineTo(location.dx - 5, location.dy)
           ..close();
         // Dark diamonds are direct competitors for the chosen business.
         canvas.drawPath(
@@ -2753,9 +2789,10 @@ class _CityMapPainter extends CustomPainter {
     }
     if (layers['lots'] ?? false) {
       for (final lot in city.lots) {
-        canvas.drawCircle(lot.location, 4.2, Paint()..color = lime);
+        final location = _screenPoint(lot.location);
+        canvas.drawCircle(location, 4.2, Paint()..color = lime);
         canvas.drawCircle(
-          lot.location,
+          location,
           4.2,
           Paint()
             ..color = forest
@@ -2768,7 +2805,7 @@ class _CityMapPainter extends CustomPainter {
 
     final pinned = focusedLot;
     if (pinned != null) {
-      final c = pinned.location;
+      final c = _screenPoint(pinned.location);
       const pinColor = Color(0xFFD7263D);
       canvas.drawCircle(c, 11, Paint()..color = pinColor.withValues(alpha: 0.18));
       canvas.drawCircle(c, 2.2, Paint()..color = pinColor);
@@ -2808,10 +2845,8 @@ class _CityMapPainter extends CustomPainter {
       )..layout();
       text.paint(
         canvas,
-        Offset(
-          barangay.label.dx - text.width / 2,
-          barangay.label.dy - text.height / 2,
-        ),
+        _screenPoint(barangay.label) -
+            Offset(text.width / 2, text.height / 2),
       );
     }
 
@@ -2834,22 +2869,13 @@ class _CityMapPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
     canvas.drawPath(cityPath, cityBorder);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(
-          selected.x * gridCellSize + 1,
-          selected.y * gridCellSize + 1,
-          gridCellSize - 2,
-          gridCellSize - 2,
-        ),
-        const Radius.circular(4),
-      ),
+    canvas.drawPath(
+      _cellPath(selected),
       Paint()
         ..color = forest
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3,
     );
-    canvas.restore();
   }
 
   void _paintGlyph(Canvas canvas, String glyph, Offset center, double size) {
@@ -2902,9 +2928,11 @@ class _CityMapPainter extends CustomPainter {
   Path _ringPath(List<Offset> ring) {
     final path = Path();
     if (ring.isEmpty) return path;
-    path.moveTo(ring.first.dx, ring.first.dy);
+    final first = _screenPoint(ring.first);
+    path.moveTo(first.dx, first.dy);
     for (final point in ring.skip(1)) {
-      path.lineTo(point.dx, point.dy);
+      final screen = _screenPoint(point);
+      path.lineTo(screen.dx, screen.dy);
     }
     return path..close();
   }

@@ -27,9 +27,11 @@ class BusinessProfile {
     String product = '',
     List<String>? products,
     this.barangay,
+    Set<String> spaceTypes = const {},
   }) : products = List.unmodifiable(
          _cleanItems(products ?? (product.trim().isEmpty ? const [] : [product])),
-       );
+       ),
+       spaceTypes = Set.unmodifiable(spaceTypes);
 
   final BusinessType type;
 
@@ -44,6 +46,27 @@ class BusinessProfile {
   final String? barangay;
 
   bool get hasLocation => barangay != null && barangay!.isNotEmpty;
+
+  /// The kinds of space the user wants ([spaceTypeOptions]). Empty means any.
+  final Set<String> spaceTypes;
+
+  bool get hasSpacePreference => spaceTypes.isNotEmpty;
+
+  /// "Storefront, Stall / kiosk", or "Any space".
+  String get spaceLabel => spaceTypes.isEmpty
+      ? 'Any space'
+      : [
+          for (final option in spaceTypeOptions)
+            if (spaceTypes.contains(option)) option,
+        ].join(', ');
+
+  /// True when a listing of these [listingSpaceTypes] (from [spaceTypesOf])
+  /// suits the user. Listings that could not be classified are kept so
+  /// nothing is hidden by mistake.
+  bool acceptsSpace(Set<String> listingSpaceTypes) =>
+      spaceTypes.isEmpty ||
+      listingSpaceTypes.isEmpty ||
+      listingSpaceTypes.any(spaceTypes.contains);
 
   /// The product option that [item] matches, if any.
   ProductOption? _optionFor(String item) {
@@ -193,10 +216,12 @@ class BusinessProfile {
     String? product,
     List<String>? products,
     String? barangay,
+    Set<String>? spaceTypes,
   }) => BusinessProfile(
     type: type,
     products: products ?? (product != null ? [product] : this.products),
     barangay: barangay ?? this.barangay,
+    spaceTypes: spaceTypes ?? this.spaceTypes,
   );
 }
 

@@ -272,6 +272,13 @@ IconData _businessTypeIcon(String id) => switch (id) {
   _ => _categoryIcon(businessTypeById(id).category),
 };
 
+IconData _spaceTypeIcon(String option) => switch (option) {
+  'Storefronts & Commercial Stalls' => Icons.storefront_outlined,
+  'Warehouses & Industrial Spaces' => Icons.warehouse_outlined,
+  'Lot-Only & Real Estate Leases/Sales' => Icons.landscape_outlined,
+  _ => Icons.home_work_outlined,
+};
+
 IconData _categoryIcon(BusinessCategory category) => switch (category) {
   BusinessCategory.foodAndBeverage => Icons.restaurant,
   BusinessCategory.retail => Icons.shopping_bag_outlined,
@@ -316,6 +323,9 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
   BusinessType? _type;
   String _query = '';
   String _barangay = '';
+
+  /// Kinds of space wanted. Empty means any.
+  final Set<String> _spaceTypes = {};
   String? _error;
 
   @override
@@ -326,6 +336,7 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
       _type = initial.type;
       _items.addAll(initial.products);
       _barangay = initial.barangay ?? '';
+      _spaceTypes.addAll(initial.spaceTypes);
     }
   }
 
@@ -431,6 +442,7 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
         type: type,
         products: List.of(_items),
         barangay: _barangay.isEmpty ? null : _barangay,
+        spaceTypes: Set.of(_spaceTypes),
       ),
     );
   }
@@ -668,6 +680,49 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
                   ? 'No location chosen: the heatmap covers all 33 barangays.'
                   : 'The heatmap will favour blocks in and around $_barangay. '
                         'You will still see strong options in other barangays.',
+              style: const TextStyle(color: mute, fontSize: 12, height: 1.45),
+            ),
+            const SizedBox(height: 22),
+            const _SetupStep(number: '4', title: 'Preferred space'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilterChip(
+                  label: const Text('Any space'),
+                  selected: _spaceTypes.isEmpty,
+                  onSelected: (_) => setState(_spaceTypes.clear),
+                  selectedColor: mist,
+                  checkmarkColor: forest,
+                ),
+                for (final option in spaceTypeOptions)
+                  FilterChip(
+                    avatar: _spaceTypes.contains(option)
+                        ? null
+                        : Icon(_spaceTypeIcon(option), size: 17, color: forest),
+                    label: Text(option),
+                    selected: _spaceTypes.contains(option),
+                    onSelected: (on) => setState(() {
+                      if (on) {
+                        _spaceTypes.add(option);
+                      } else {
+                        _spaceTypes.remove(option);
+                      }
+                    }),
+                    selectedColor: mist,
+                    checkmarkColor: forest,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _spaceTypes.isEmpty
+                  ? 'Every kind of listing is shown and counts toward space '
+                        'availability.'
+                  : 'Only ${_spaceTypes.length == 1 ? 'this kind' : 'these kinds'} '
+                        'of space appear on the map and count toward space '
+                        'availability. Listings with no stated type are still '
+                        'shown.',
               style: const TextStyle(color: mute, fontSize: 12, height: 1.45),
             ),
             const SizedBox(height: 22),
@@ -1694,6 +1749,7 @@ class _AppHomePageState extends State<_AppHomePage> {
       builder: (context) => StatefulBuilder(
         builder: (context, setSheet) => _CommercialLotsSheet(
           city: widget.city,
+          profile: _profile,
           cell: cell,
           inquiries: _inquiries,
           savedListings: _savedListings,
@@ -2017,13 +2073,11 @@ class _MapPageState extends State<_MapPage> {
   CommercialLot? _centeredLot;
   bool _mapReady = false;
   bool _expandSelectedSheet = false;
-  bool _showFarther = false;
 
   @override
   void didUpdateWidget(covariant _MapPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selected.id != widget.selected.id) {
-      _showFarther = false;
       if (_mapReady) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _centerSelected());
       }
@@ -2223,6 +2277,8 @@ class _MapPageState extends State<_MapPage> {
                                 widget.profile.isDirectCompetitor,
                             trafficSources: trafficShown,
                             trafficWeight: widget.profile.trafficWeight,
+                            showLot: (lot) =>
+                                widget.profile.acceptsSpace(lot.spaceTypes),
                           ),
                         ),
                       ),
@@ -2500,34 +2556,21 @@ class _MapPageState extends State<_MapPage> {
                         const SizedBox(height: 10),
                         const Align(
                           alignment: Alignment.centerLeft,
-                          child: Text('Approx. straight-line distance from block center'),
+                          child: Text(
+                            'Nearby customer-generating infrastructure',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 4),
+                        Text(
+                          'See schools, transport, markets, healthcare, and other demand generators within the selected search radius. Distances are approximate straight-line measurements from the block center.',
+                          style: TextStyle(fontSize: 12.5, color: mute, height: 1.35),
+                        ),
+                        const SizedBox(height: 10),
                         if (stats.nearbyPlaces.isEmpty)
                           const Text('No matching establishments within this radius.'),
                         if (stats.nearbyPlaces.isNotEmpty)
                           _NearbyList(places: stats.nearbyPlaces, expanded: true),
-                        if (stats.fartherPlaces.isNotEmpty)
-                          TextButton(
-                            onPressed: () => setState(() => _showFarther = !_showFarther),
-                            child: Text(_showFarther ? 'Hide farther places' : 'Show farther places'),
-                          ),
-                        if (_showFarther && stats.fartherPlaces.isNotEmpty)
-                          SizedBox(
-                            height: 240,
-                            child: ListView.builder(
-                              primary: false,
-                              itemCount: stats.fartherPlaces.length,
-                              itemBuilder: (context, index) {
-                                final place = stats.fartherPlaces[index];
-                                return ListTile(
-                                  title: Text(place.name),
-                                  subtitle: Text(place.category),
-                                  trailing: Text(place.distanceLabel),
-                                );
-                              },
-                            ),
-                          ),
                         const SizedBox(height: 4),
                         TextButton(
                           onPressed: () => setState(() => _expandSelectedSheet = false),
@@ -2622,7 +2665,11 @@ class _CityMapPainter extends CustomPainter {
     this.focusBarangay,
     this.focusedLot,
     this.alternativeIds = const {},
+    this.showLot,
   });
+
+  /// Which listings get a pin. Null shows them all.
+  final bool Function(CommercialLot lot)? showLot;
 
   final MapCamera camera;
   /// Listing whose exact location is marked with a large pin.
@@ -2789,6 +2836,7 @@ class _CityMapPainter extends CustomPainter {
     }
     if (layers['lots'] ?? false) {
       for (final lot in city.lots) {
+        if (showLot != null && !showLot!(lot)) continue;
         final location = _screenPoint(lot.location);
         canvas.drawCircle(location, 4.2, Paint()..color = lime);
         canvas.drawCircle(
@@ -2986,9 +3034,12 @@ class _ProfileBanner extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      profile.hasLocation
-                          ? 'Focused on ${profile.barangay}'
-                          : 'Anywhere in Valenzuela',
+                      [
+                        profile.hasLocation
+                            ? 'Focused on ${profile.barangay}'
+                            : 'Anywhere in Valenzuela',
+                        if (profile.hasSpacePreference) profile.spaceLabel,
+                      ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: mute, fontSize: 11.5),
@@ -3329,7 +3380,7 @@ class _LegendsPage extends StatelessWidget {
         _InfoCard(
           title: 'Available space',
           child: Text(
-            'Commercial lots, storefronts, and spaces currently available for lease. Tap any space pin to view leasing details and contact the owner.',
+            'Storefronts & commercial stalls, warehouses & industrial spaces, and lot-only & real estate leases or sales currently available. Tap any space pin to view leasing details and contact the owner.',
             style: TextStyle(color: mute, fontSize: 13.5, height: 1.5),
           ),
         ),
@@ -3369,9 +3420,9 @@ class _ComparePage extends StatelessWidget {
   /// Goes back to the map to pick another block to compare.
   final VoidCallback onAddLocation;
 
-  static const _letters = ['A', 'B', 'C'];
-
   Color _badgeColor(SiteCell cell) => heatColor(cell.heat);
+
+  static const _letters = ['A', 'B', 'C'];
 
   Widget _badge(String letter, Color color, {Color textColor = Colors.white}) =>
       Container(
@@ -3392,8 +3443,15 @@ class _ComparePage extends StatelessWidget {
         ),
       );
 
-  /// A block's letter, name and big score. The best block is outlined.
-  Widget _scoreCard(int index, SiteCell cell, {required bool best}) {
+  /// A block's name, nearest landmark and big score. The best block is
+  /// outlined.
+  Widget _scoreCard(
+    int index,
+    SiteCell cell, {
+    required String name,
+    required String? landmark,
+    required bool best,
+  }) {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(18),
     );
@@ -3450,14 +3508,29 @@ class _ComparePage extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    cell.zone,
-                    maxLines: 1,
+                    name,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
+                  if (landmark != null && !name.contains(landmark))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Near $landmark',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: mute,
+                          fontSize: 11,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 2),
                   Text.rich(
                     TextSpan(
@@ -3486,21 +3559,39 @@ class _ComparePage extends StatelessWidget {
     );
   }
 
-  Widget _barRow(String letter, double value, Color color) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(
+  /// The block's letter and name on one line, then its bar and value.
+  Widget _barRow(String letter, String name, double value, Color color) =>
+      Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 16,
-          child: Text(
-            letter,
-            style: const TextStyle(
-              color: mute,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-            ),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$letter  ',
+                style: const TextStyle(color: forest, fontWeight: FontWeight.w800),
+              ),
+              TextSpan(text: name),
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: mute,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
           ),
         ),
+        const SizedBox(height: 3),
+        _bar(value, color),
+      ],
+    ),
+  );
+
+  Widget _bar(double value, Color color) => Row(
+      children: [
         Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(6),
@@ -3524,16 +3615,30 @@ class _ComparePage extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
+    );
 
   /// One bar per block for each of the three scoring factors. The strongest
   /// block in a factor gets the dark bar; longer is always better.
-  Widget _factorBars(List<SiteCell> cells) {
+  Widget _factorBars(List<SiteCell> cells, List<String> names) {
     const factors = [
-      ('Customer generating infrastructure', 0, false),
-      ('Business competition', 1, true),
-      ('Space availability', 2, false),
+      (
+        'Customer-generating infrastructure',
+        'See how strongly nearby schools, transport, markets, healthcare, and other activity hubs can support customer demand.',
+        0,
+        false,
+      ),
+      (
+        'Business competition',
+        'Understand how the concentration of similar businesses affects this site. A higher bar means a more favorable competition level.',
+        1,
+        true,
+      ),
+      (
+        'Space availability',
+        'Check whether suitable commercial spaces are available near the site. More options improve flexibility and the score.',
+        2,
+        false,
+      ),
     ];
     return Container(
       width: double.infinity,
@@ -3546,12 +3651,17 @@ class _ComparePage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final (title, factorIndex, invert) in factors) ...[
+          for (final (title, description, factorIndex, invert) in factors) ...[
             Text(
               title,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 3),
+            Text(
+              description,
+              style: const TextStyle(fontSize: 11.5, color: mute, height: 1.35),
+            ),
+            const SizedBox(height: 9),
             () {
               final scores = [
                 for (final c in cells)
@@ -3568,6 +3678,7 @@ class _ComparePage extends StatelessWidget {
                   for (var i = 0; i < cells.length; i++)
                     _barRow(
                       _letters[i],
+                      names[i],
                       scores[i],
                       (!anyWinner || wins[i])
                           ? const Color(0xFF1E7F55)
@@ -3583,7 +3694,7 @@ class _ComparePage extends StatelessWidget {
     );
   }
 
-  Widget _headerCell(int index, SiteCell cell) => Expanded(
+  Widget _headerCell(int index, SiteCell cell, String name) => Expanded(
     child: Container(
       color: paper,
       padding: const EdgeInsets.fromLTRB(7, 12, 7, 12),
@@ -3593,8 +3704,8 @@ class _ComparePage extends StatelessWidget {
           _badge(_letters[index], _badgeColor(cell)),
           const SizedBox(height: 3),
           Text(
-            cell.zone,
-            maxLines: 2,
+            name,
+            maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 12.5,
@@ -3631,7 +3742,11 @@ class _ComparePage extends StatelessWidget {
     ),
   );
 
-  Widget _table(List<SiteCell> cells, List<CompareRow> rows) {
+  Widget _table(
+    List<SiteCell> cells,
+    List<String> names,
+    List<CompareRow> rows,
+  ) {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -3647,7 +3762,7 @@ class _ComparePage extends StatelessWidget {
               children: [
                 const SizedBox(width: 76, child: ColoredBox(color: paper)),
                 for (var i = 0; i < cells.length; i++)
-                  _headerCell(i, cells[i]),
+                  _headerCell(i, cells[i], names[i]),
               ],
             ),
           ),
@@ -3667,9 +3782,25 @@ class _ComparePage extends StatelessWidget {
                         horizontal: 7,
                         vertical: 9,
                       ),
-                      child: Text(
-                        row.label,
-                        style: const TextStyle(color: mute, fontSize: 11.5),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              row.label,
+                              style: const TextStyle(color: mute, fontSize: 11.5),
+                            ),
+                          ),
+                          if (row.description != null)
+                            Tooltip(
+                              message: row.description!,
+                              triggerMode: TooltipTriggerMode.tap,
+                              child: const Icon(
+                                Icons.info_outline_rounded,
+                                size: 14,
+                                color: mute,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     for (var i = 0; i < cells.length; i++)
@@ -3715,6 +3846,8 @@ class _ComparePage extends StatelessWidget {
       for (final id in ids) result.cell(id),
     ].whereType<SiteCell>().toList();
     final count = cells.length;
+    final names = siteNames(city, cells);
+    final landmarks = [for (final cell in cells) nearestLandmark(city, cell)];
     final stats = [
       for (final cell in cells)
         siteStats(
@@ -3734,7 +3867,7 @@ class _ComparePage extends StatelessWidget {
           );
     final summary = count < 2
         ? const <String>[]
-        : compareSummary(cells);
+        : compareSummary(cells, names: names);
     final bestCell = count >= 2
         ? cells.reduce((a, b) => b.score > a.score ? b : a)
         : null;
@@ -3785,6 +3918,8 @@ class _ComparePage extends StatelessWidget {
                       _scoreCard(
                         i,
                         cells[i],
+                        name: names[i],
+                        landmark: landmarks[i],
                         best: identical(cells[i], bestCell),
                       ),
                   ],
@@ -3797,7 +3932,7 @@ class _ComparePage extends StatelessWidget {
                         'Tap Add location, pick another block on the map, then choose Compare this site.',
                   )
                 else ...[
-                  _factorBars(cells),
+                  _factorBars(cells, names),
                   const SizedBox(height: 14),
                   _InfoCard(
                     title: 'Decision recommendation',
@@ -3824,7 +3959,7 @@ class _ComparePage extends StatelessWidget {
                         ),
                       ),
                       children: [
-                        _table(cells, rows),
+                        _table(cells, names, rows),
                         const Padding(
                           padding: EdgeInsets.fromLTRB(2, 8, 2, 8),
                           child: Text(
@@ -4201,9 +4336,24 @@ const _sampleStorefrontPhotos = [
   'assets/listings/storefront_3.jpg',
 ];
 
-String _sampleListingPhoto(CommercialLot lot) => _sampleStorefrontPhotos[
-  lot.id.hashCode.abs() % _sampleStorefrontPhotos.length
-];
+const _sampleLotPhotos = ['assets/listings/commerciallot.jpg'];
+
+/// Pictures to show for a listing the website sent without any photos, so the
+/// card is not an empty drawing. Vacant lots get the lot picture, warehouses
+/// and industrial spaces keep the drawing, and everything else gets the
+/// storefront samples (a different one first for each listing).
+List<String> _fallbackPhotos(CommercialLot lot) {
+  final kinds = lot.spaceTypes;
+  if (kinds.contains('Lot-Only & Real Estate Leases/Sales')) {
+    return _sampleLotPhotos;
+  }
+  if (kinds.contains('Warehouses & Industrial Spaces')) return const [];
+  final start = lot.id.hashCode.abs() % _sampleStorefrontPhotos.length;
+  return [
+    for (var i = 0; i < _sampleStorefrontPhotos.length; i++)
+      _sampleStorefrontPhotos[(start + i) % _sampleStorefrontPhotos.length],
+  ];
+}
 
 class _PhotoGalleryState extends State<_PhotoGallery> {
   final _controller = PageController();
@@ -4240,8 +4390,10 @@ class _PhotoGalleryState extends State<_PhotoGallery> {
 
   @override
   Widget build(BuildContext context) {
-    // Use only listing photos supplied by the website.
-    final photos = widget.lot.photos;
+    // Photos supplied by the website, or sample pictures when it has none.
+    final photos = widget.lot.photos.isNotEmpty
+        ? widget.lot.photos
+        : _fallbackPhotos(widget.lot);
     final Widget content;
     if (photos.isEmpty) {
       content = _placeholder;
@@ -5664,8 +5816,11 @@ class _CommercialLotsSheet extends StatelessWidget {
     required this.onSaveListing,
     required this.onShowOnMap,
     this.onSelectCategoryFilter,
+    this.profile,
   });
 
+  /// Listings that do not suit the user's preferred space are left out.
+  final BusinessProfile? profile;
   final ValueChanged<int> onShowOnMap;
   final ValueChanged<String>? onSelectCategoryFilter;
   final CityData city;
@@ -5681,7 +5836,9 @@ class _CommercialLotsSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final centerX = cell.x + 0.5;
     final centerY = cell.y + 0.5;
-    final listings = city.lots.indexed.map((entry) {
+    final listings = city.lots.indexed
+        .where((entry) => profile?.acceptsSpace(entry.$2.spaceTypes) ?? true)
+        .map((entry) {
       final distance = math.sqrt(
         math.pow(entry.$2.cellX - centerX, 2) +
             math.pow(entry.$2.cellY - centerY, 2),
@@ -5735,9 +5892,19 @@ class _CommercialLotsSheet extends StatelessWidget {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              nearby.isNotEmpty
-                                  ? '${shown.length} listing${shown.length == 1 ? '' : 's'} within 750 m of the block near ${cell.zone}'
-                                  : 'Nothing within 750 m of the block near ${cell.zone}. Showing the 3 closest.',
+                              [
+                                if (shown.isEmpty)
+                                  'No listings match your preferred space '
+                                      '(${profile?.spaceLabel ?? 'Any space'}). '
+                                      'Edit your search to see other kinds.'
+                                else if (nearby.isNotEmpty)
+                                  '${shown.length} listing${shown.length == 1 ? '' : 's'} within 750 m of the block near ${cell.zone}'
+                                else
+                                  'Nothing within 750 m of the block near ${cell.zone}. Showing the 3 closest.',
+                                if (shown.isNotEmpty &&
+                                    (profile?.hasSpacePreference ?? false))
+                                  'Showing: ${profile!.spaceLabel}',
+                              ].join('\n'),
                               style: const TextStyle(
                                 color: mute,
                                 fontSize: 12,
@@ -6056,6 +6223,10 @@ class _NearbyList extends StatelessWidget {
     'Transport terminal': Icons.directions_bus_rounded,
     'Government office': Icons.account_balance_outlined,
     'Church': Icons.church_outlined,
+    'Factory': Icons.factory_outlined,
+    'Housing cluster': Icons.home_work_outlined,
+    'Office building': Icons.business_outlined,
+    'Construction site': Icons.construction_outlined,
   };
 
   @override

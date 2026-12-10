@@ -2002,9 +2002,9 @@
     "Rental rate": "₱25,000 per month"
    },
    "photos": [
+    "assets/listings/commercialspace.jpg",
     "assets/listings/storefront_2.jpg",
-    "assets/listings/storefront_3.jpg",
-    "assets/listings/storefront_1.jpg"
+    "assets/listings/storefront_3.jpg"
    ],
    "sample": true,
    "title": "Commercial Space (Ground Floor) for Rent in Tagalag, Valenzuela"
@@ -2116,9 +2116,9 @@
     "Rental rate": "₱38,000 per month"
    },
    "photos": [
+    "assets/listings/commercialspace.jpg",
     "assets/listings/storefront_2.jpg",
-    "assets/listings/storefront_3.jpg",
-    "assets/listings/storefront_1.jpg"
+    "assets/listings/storefront_3.jpg"
    ],
    "sample": true,
    "title": "Commercial Space (Ground Floor) for Rent in Pasolo, Valenzuela"
@@ -2154,8 +2154,8 @@
     "Rental rate": "₱12,500 per month"
    },
    "photos": [
+    "assets/listings/commercialspace.jpg",
     "assets/listings/storefront_3.jpg",
-    "assets/listings/storefront_1.jpg",
     "assets/listings/storefront_2.jpg"
    ],
    "sample": true,
@@ -2460,9 +2460,9 @@
     "Rental rate": "₱27,500 per month"
    },
    "photos": [
+    "assets/listings/commercialspace.jpg",
     "assets/listings/storefront_2.jpg",
-    "assets/listings/storefront_3.jpg",
-    "assets/listings/storefront_1.jpg"
+    "assets/listings/storefront_3.jpg"
    ],
    "sample": true,
    "title": "Commercial Space (Ground Floor) for Rent in Canumay East, Valenzuela"
@@ -2613,8 +2613,8 @@
     "Rental rate": "₱23,000 per month"
    },
    "photos": [
+    "assets/listings/commercialspace.jpg",
     "assets/listings/storefront_3.jpg",
-    "assets/listings/storefront_1.jpg",
     "assets/listings/storefront_2.jpg"
    ],
    "sample": true,
@@ -2727,8 +2727,8 @@
     "Rental rate": "₱25,000 per month"
    },
    "photos": [
+    "assets/listings/commercialspace.jpg",
     "assets/listings/storefront_3.jpg",
-    "assets/listings/storefront_1.jpg",
     "assets/listings/storefront_2.jpg"
    ],
    "sample": true,
@@ -2841,8 +2841,8 @@
     "Rental rate": "₱37,000 per month"
    },
    "photos": [
+    "assets/listings/commercialspace.jpg",
     "assets/listings/storefront_3.jpg",
-    "assets/listings/storefront_1.jpg",
     "assets/listings/storefront_2.jpg"
    ],
    "sample": true,

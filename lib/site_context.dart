@@ -325,3 +325,74 @@ InfrastructureRole? classifyInfrastructure({
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// Place names
+// ---------------------------------------------------------------------------
+
+/// Words that describe what a place is rather than which place it is.
+const _genericNameWords = {
+  'school', 'schools', 'elementary', 'primary', 'secondary', 'high', 'senior',
+  'junior', 'national', 'integrated', 'public', 'private', 'college',
+  'university', 'kindergarten', 'daycare', 'day', 'care', 'center', 'centre',
+  'academy', 'institute', 'learning', 'the', 'of', 'and', 'sample', 'place',
+  'building', 'poi', 'point', 'location', 'site', 'market', 'church', 'chapel',
+  'clinic', 'hospital', 'health', 'terminal', 'station', 'office', 'mall',
+  'supermarket', 'park', 'plaza', 'government', 'factory', 'housing',
+  'cluster', 'construction', 'facility', 'worship', 'amenity', 'shop',
+  'store', 'no', 'name', 'unnamed', 'unknown', 'untitled', 'none', 'null',
+  'n', 'a', 'na',
+};
+
+/// True when [name] is missing or is only a placeholder such as "School 8",
+/// "school" or "Unnamed", so it cannot tell the user which place it is.
+///
+/// Descriptive names made only of generic words ("Public Market") are kept
+/// unless they also carry a number, because many real places are called that.
+bool isPlaceholderName(String? name) {
+  if (name == null) return true;
+  final text = name
+      .toLowerCase()
+      .replaceAll(RegExp(r'\(sample\)'), '')
+      .replaceAll('_', ' ')
+      .trim();
+  final words = text
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  if (words.isEmpty) return true;
+  final allGeneric = words.every(
+    (w) => _genericNameWords.contains(w) || RegExp(r'^\d+$').hasMatch(w),
+  );
+  if (!allGeneric) return false;
+  final hasNumber = words.any((w) => RegExp(r'^\d+$').hasMatch(w));
+  final named = words.where((w) => !RegExp(r'^\d+$').hasMatch(w)).toList();
+  const unknown = {'unnamed', 'unknown', 'untitled', 'none', 'null', 'na'};
+  return hasNumber || named.length <= 1 || named.any(unknown.contains);
+}
+
+/// Lower-case letters and digits only, for comparing names.
+String normalizePlaceName(String name) => name
+    .toLowerCase()
+    .replaceAll(RegExp(r'\(sample\)'), '')
+    .replaceAll(RegExp('[^a-z0-9]'), '');
+
+/// True when an OSM record is a school, kindergarten, college or university.
+bool isSchoolInfrastructure({
+  required String amenity,
+  required String category,
+  required String subcategory,
+  String? tags,
+}) {
+  final t = _tokens(tags);
+  final label = '${amenity.toLowerCase()} ${subcategory.toLowerCase()} '
+          '${category.toLowerCase()}'
+      .replaceAll('_', ' ');
+  return _has(t, [
+        'amenity=school',
+        'amenity=kindergarten',
+        'amenity=college',
+        'amenity=university',
+      ]) ||
+      _mentions(label, ['school', 'kindergarten', 'college', 'university']);
+}

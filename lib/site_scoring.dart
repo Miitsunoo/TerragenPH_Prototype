@@ -160,8 +160,12 @@ class SiteScorer {
           );
     final double Function(CityPoint)? lotWeightOf = activeProfile == null
         ? null
-        : (point) =>
-              activeProfile.lotWeight(point is CommercialLot ? point.type : '');
+        : (point) {
+            if (point is! CommercialLot) return activeProfile.lotWeight('');
+            // Spaces of a kind the user does not want do not count.
+            if (!activeProfile.acceptsSpace(point.spaceTypes)) return 0.0;
+            return activeProfile.lotWeight(point.type);
+          };
     // How much each kind of place brings customers. Without a business only
     // schools count, as before. [trafficKinds] lets the user pick the kinds
     // that count; null means all of them.

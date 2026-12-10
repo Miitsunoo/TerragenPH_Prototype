@@ -81,10 +81,11 @@ void main() {
     expect(city.lots.any((lot) => lot.socials.isEmpty), isTrue);
     // Owners are people, and a few own several spaces.
     expect({for (final lot in city.lots) lot.owner}.length, lessThan(24));
-    // Every space's first picture is one of the three samples.
+    // Every space's first picture is one of the four pictures: the 2-storey
+    // building, the roll-up shutter space, and the two other samples.
     expect(
       {for (final lot in city.lots) lot.photos.first}.length,
-      3,
+      4,
     );
   });
 
@@ -127,20 +128,23 @@ void main() {
     expect(other.lots.single.contact, '0999 123 4567');
   });
 
-  test('Only storefronts are listed for now', () async {
+  test('Only the three kinds of space are listed', () async {
     final bundled = await CityData.loadBundled();
     final city = bundled.withRemoteData(
       _snapshot(bundled, [
         _listing({'id': 1, 'type': 'Ground-floor unit'}),
-        _listing({'id': 2, 'type': 'Shop-house'}),
+        _listing({'id': 2, 'type': 'Warehouse'}),
         _listing({'id': 3, 'type': 'Corner lot'}),
         _listing({'id': 4, 'type': 'Stall space'}),
+        _listing({'id': 5, 'type': 'Kiosk'}),
       ]),
     );
-    expect(storefrontOnly, isTrue);
+    expect(listedKindsOnly, isTrue);
     expect(city.lots.map((lot) => lot.type).toList(), [
       'Ground-floor unit',
-      'Shop-house',
+      'Warehouse',
+      'Corner lot',
+      'Stall space',
     ]);
   });
 }

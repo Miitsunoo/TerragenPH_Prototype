@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 
+import 'business_types.dart' show spaceTypesOf;
 import 'firebase_options.dart';
 import 'site_context.dart';
 
@@ -182,7 +183,7 @@ class CityData {
       );
     }
 
-    final remoteSchools = _asList(
+    final rawSchools = _asList(
       data['schools'],
       'schools',
     ).map((item) => makePoint(_asMap(item, 'schools[]'), 'schools[]')).toList();
@@ -211,6 +212,26 @@ class CityData {
               ),
             )
             .toList();
+    // Website schools sometimes carry placeholder names ("School 8") and the
+    // same school more than once. A placeholder takes the name of the closest
+    // named OSM school; one with no named school nearby is dropped, and
+    // repeats of the same school are kept only once.
+    final namedOsmSchools = [
+      for (final feature in remoteInfrastructure)
+        if (!isPlaceholderName(feature.name) &&
+            isSchoolInfrastructure(
+              amenity: feature.amenity,
+              category: feature.category,
+              subcategory: feature.subcategory,
+              tags: feature.tags,
+            ))
+          (
+            name: feature.name!.trim(),
+            location: projection.project(feature.latitude, feature.longitude),
+          ),
+    ];
+    final remoteSchools = _namedSchools(rawSchools, namedOsmSchools);
+
     final allRemoteLots = _asList(data['listings'], 'listings').map((value) {
       final item = _asMap(value, 'listings[]');
       final base = makePoint({...item, 'name': item['type']}, 'listings[]');
@@ -260,9 +281,9 @@ class CityData {
         isSample: contact.isEmpty || email.isEmpty || socials.isEmpty,
       );
     }).toList();
-    // For now the prototype lists storefronts only.
-    final remoteLots = storefrontOnly
-        ? allRemoteLots.where((lot) => lot.isStorefront).toList()
+    // The prototype lists only the three [spaceTypeOptions] kinds of space.
+    final remoteLots = listedKindsOnly
+        ? allRemoteLots.where((lot) => lot.spaceTypes.isNotEmpty).toList()
         : allRemoteLots;
 
     // Website infrastructure records feed customer generating infrastructure.
@@ -277,10 +298,19 @@ class CityData {
         tags: feature.tags,
       );
       if (role == null) continue;
+      // Unnamed records ("school", "clinic") cannot be told apart in a list.
+      final featureName = feature.name?.trim() ?? '';
+      if (isPlaceholderName(featureName) ||
+          normalizePlaceName(featureName) ==
+              normalizePlaceName(feature.subcategory) ||
+          normalizePlaceName(featureName) ==
+              normalizePlaceName(feature.amenity)) {
+        continue;
+      }
       final location = projection.project(feature.latitude, feature.longitude);
       final point = (
         id: 'OSM-${feature.osmType}-${feature.osmId}',
-        name: feature.name ?? feature.subcategory,
+        name: featureName,
         barangay: barangayAt(location) ?? '',
         location: location,
       );
@@ -296,7 +326,12 @@ class CityData {
         ),
       );
     }
-    final remoteTrafficKinds = {for (final s in remoteTraffic) s.kind};
+    // OSM often maps one place twice (as a point and as a building outline).
+    final uniqueTraffic = _withoutRepeats(
+      remoteTraffic,
+      sameKind: (a, b) => a.kind == b.kind,
+    );
+    final remoteTrafficKinds = {for (final s in uniqueTraffic) s.kind};
 
     return CityData(
       projection: projection,
@@ -308,7 +343,7 @@ class CityData {
       trafficSources: [
         for (final source in trafficSources)
           if (!remoteTrafficKinds.contains(source.kind)) source,
-        ...remoteTraffic,
+        ...uniqueTraffic,
       ],
       scoringSettings: MobileScoringSettings.fromRemote(
         _asMap(
@@ -317,6 +352,80 @@ class CityData {
         ),
       ),
     );
+  }
+
+  /// Places with the same name closer than this are one place listed twice.
+  static const double _repeatMeters = 120;
+
+  /// How far a placeholder school may be from the named OSM school whose
+  /// name it takes. Website points snap to a grid, so this allows some slack.
+  static const double _schoolMatchMeters = 300;
+
+  static double _metersApart(Offset a, Offset b) =>
+      (a - b).distance / gridCellSize * metersPerCell;
+
+  /// Keeps the first of each group of [points] that share a name and sit
+  /// within [_repeatMeters] of each other.
+  static List<T> _withoutRepeats<T extends CityPoint>(
+    List<T> points, {
+    bool Function(T a, T b)? sameKind,
+  }) {
+    final kept = <T>[];
+    for (final point in points) {
+      final key = normalizePlaceName(point.name);
+      final repeat = kept.any(
+        (other) =>
+            normalizePlaceName(other.name) == key &&
+            (sameKind?.call(point, other) ?? true) &&
+            _metersApart(point.location, other.location) <= _repeatMeters,
+      );
+      if (!repeat) kept.add(point);
+    }
+    return kept;
+  }
+
+  /// Website schools with real names only, each school once.
+  static List<CityPoint> _namedSchools(
+    List<CityPoint> rawSchools,
+    List<({String name, Offset location})> namedOsmSchools,
+  ) {
+    // Collapse repeats first so copies of one school do not each grab a
+    // different nearby name.
+    final schools = _withoutRepeats(rawSchools);
+    final usedNames = {
+      for (final school in schools)
+        if (!isPlaceholderName(school.name)) normalizePlaceName(school.name),
+    };
+    final named = <CityPoint>[];
+    for (final school in schools) {
+      if (!isPlaceholderName(school.name)) {
+        named.add(school);
+        continue;
+      }
+      ({String name, Offset location})? match;
+      var best = _schoolMatchMeters;
+      for (final osm in namedOsmSchools) {
+        if (usedNames.contains(normalizePlaceName(osm.name))) continue;
+        final meters = _metersApart(school.location, osm.location);
+        if (meters <= best) {
+          best = meters;
+          match = osm;
+        }
+      }
+      if (match == null) continue; // No real name for it: drop it.
+      usedNames.add(normalizePlaceName(match.name));
+      named.add(
+        CityPoint(
+          id: school.id,
+          name: match.name,
+          barangay: school.barangay,
+          location: school.location,
+          cellX: school.cellX,
+          cellY: school.cellY,
+        ),
+      );
+    }
+    return _withoutRepeats(named);
   }
 
   Barangay? _findBarangay(String remoteName) {
@@ -742,6 +851,10 @@ class CommercialLot extends CityPoint {
   /// The features as one line.
   String get feature => features.join(', ');
 
+  /// Which of the three [spaceTypeOptions] kinds of space this is.
+  Set<String> get spaceTypes =>
+      spaceTypesOf(type, details['Property type'] ?? '');
+
   /// Owner's contact number. Empty when the listing has none, in which case
   /// the app offers an inquiry message instead.
   final String contact;
@@ -818,9 +931,10 @@ class CommercialLot extends CityPoint {
   }
 }
 
-/// The prototype lists storefronts for lease only. Set to false to also list
-/// other space types (corner lots, stalls) that the website may supply.
-const bool storefrontOnly = true;
+/// The prototype lists only storefronts & commercial stalls, warehouses &
+/// industrial spaces, and lot-only & real estate leases/sales. Set to false to
+/// also list any other kind of space the website may supply.
+const bool listedKindsOnly = true;
 
 /// Lot types that count as a storefront.
 const Set<String> storefrontLotTypes = {

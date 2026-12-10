@@ -92,3 +92,65 @@ const Set<String> knownLotTypes = {
   'Stall space',
   'Shop-house',
 };
+
+/// Kinds of space a user can prefer during setup, in display order.
+const List<String> spaceTypeOptions = [
+  'Storefronts & Commercial Stalls',
+  'Warehouses & Industrial Spaces',
+  'Lot-Only & Real Estate Leases/Sales',
+];
+
+/// Words in a listing's type or property type that mean each kind of space.
+const Map<String, List<String>> _spaceTypeWords = {
+  // Ground-floor retail spaces, stalls and commercial units.
+  'Storefronts & Commercial Stalls': [
+    'storefront',
+    'store front',
+    'shop-house',
+    'shophouse',
+    'shop house',
+    'ground-floor',
+    'ground floor',
+    'commercial space',
+    'commercial unit',
+    'commercial building',
+    'retail space',
+    'retail unit',
+    'stall',
+    'booth',
+  ],
+  // Larger storage, logistics and manufacturing facilities.
+  'Warehouses & Industrial Spaces': [
+    'warehouse',
+    'bodega',
+    'storage',
+    'industrial',
+    'factory',
+    'manufacturing',
+    'logistics',
+  ],
+  // Vacant lots for lease or sale, plus income-generating properties.
+  'Lot-Only & Real Estate Leases/Sales': [
+    'vacant lot',
+    'corner lot',
+    'raw lot',
+    'empty lot',
+    'land',
+    'apartment',
+    'dormitory',
+    'dorm',
+    'boarding house',
+    'condo',
+  ],
+};
+
+/// The [spaceTypeOptions] a listing belongs to, read from its [type] and its
+/// "Property type" detail.
+/// An empty set means the listing could not be classified.
+Set<String> spaceTypesOf(String type, [String propertyType = '']) {
+  final text = '$type / $propertyType'.toLowerCase();
+  return {
+    for (final entry in _spaceTypeWords.entries)
+      if (entry.value.any(text.contains)) entry.key,
+  };
+}

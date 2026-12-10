@@ -72,7 +72,16 @@ class AreaInfo {
     TrafficKind.terminal: 'Transport terminal',
     TrafficKind.govt: 'Government office',
     TrafficKind.church: 'Church',
+    TrafficKind.school: 'School',
   };
+
+  /// "School", "Market", "Housing cluster": the label shown under a place.
+  static String categoryLabel(TrafficKind kind) {
+    final known = categoryByKind[kind];
+    if (known != null) return known;
+    final word = kind.singular;
+    return word.isEmpty ? word : word[0].toUpperCase() + word.substring(1);
+  }
 
   static int _metersBetween(CityPoint a, CityPoint b) {
     final dx = a.cellX - b.cellX;

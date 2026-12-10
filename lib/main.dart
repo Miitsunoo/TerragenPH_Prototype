@@ -272,13 +272,6 @@ IconData _businessTypeIcon(String id) => switch (id) {
   _ => _categoryIcon(businessTypeById(id).category),
 };
 
-IconData _spaceTypeIcon(String option) => switch (option) {
-  'Storefronts & Commercial Stalls' => Icons.storefront_outlined,
-  'Warehouses & Industrial Spaces' => Icons.warehouse_outlined,
-  'Lot-Only & Real Estate Leases/Sales' => Icons.landscape_outlined,
-  _ => Icons.home_work_outlined,
-};
-
 IconData _categoryIcon(BusinessCategory category) => switch (category) {
   BusinessCategory.foodAndBeverage => Icons.restaurant,
   BusinessCategory.retail => Icons.shopping_bag_outlined,
@@ -323,9 +316,6 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
   BusinessType? _type;
   String _query = '';
   String _barangay = '';
-
-  /// Kinds of space wanted. Empty means any.
-  final Set<String> _spaceTypes = {};
   String? _error;
 
   @override
@@ -336,7 +326,6 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
       _type = initial.type;
       _items.addAll(initial.products);
       _barangay = initial.barangay ?? '';
-      _spaceTypes.addAll(initial.spaceTypes);
     }
   }
 
@@ -442,7 +431,6 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
         type: type,
         products: List.of(_items),
         barangay: _barangay.isEmpty ? null : _barangay,
-        spaceTypes: Set.of(_spaceTypes),
       ),
     );
   }
@@ -683,48 +671,6 @@ class _BusinessSetupPageState extends State<_BusinessSetupPage> {
               style: const TextStyle(color: mute, fontSize: 12, height: 1.45),
             ),
             const SizedBox(height: 22),
-            const _SetupStep(number: '4', title: 'Preferred space'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilterChip(
-                  label: const Text('Any space'),
-                  selected: _spaceTypes.isEmpty,
-                  onSelected: (_) => setState(_spaceTypes.clear),
-                  selectedColor: mist,
-                  checkmarkColor: forest,
-                ),
-                for (final option in spaceTypeOptions)
-                  FilterChip(
-                    avatar: _spaceTypes.contains(option)
-                        ? null
-                        : Icon(_spaceTypeIcon(option), size: 17, color: forest),
-                    label: Text(option),
-                    selected: _spaceTypes.contains(option),
-                    onSelected: (on) => setState(() {
-                      if (on) {
-                        _spaceTypes.add(option);
-                      } else {
-                        _spaceTypes.remove(option);
-                      }
-                    }),
-                    selectedColor: mist,
-                    checkmarkColor: forest,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _spaceTypes.isEmpty
-                  ? 'Every kind of listing is shown and counts toward space '
-                        'availability.'
-                  : 'Only ${_spaceTypes.length == 1 ? 'this kind' : 'these kinds'} '
-                        'of space appear on the map and count toward space '
-                        'availability. Listings with no stated type are still '
-                        'shown.',
-              style: const TextStyle(color: mute, fontSize: 12, height: 1.45),
-            ),
             const SizedBox(height: 22),
             if (_error != null)
               Padding(

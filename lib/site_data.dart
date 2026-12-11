@@ -63,7 +63,52 @@ class CityData {
         'Firebase mobile data must be a JSON object.',
       );
     }
-    return bundled.withRemoteData(decoded);
+    final osm = await loadOsmInfrastructure();
+    return bundled.withRemoteData(withOsmInfrastructure(decoded, osm));
+  }
+
+  /// Named places exported from OpenStreetMap (Overpass Turbo) for
+  /// Valenzuela City, in the website's infrastructure record format. They fill
+  /// in kinds the website's import leaves out (factories, offices, housing,
+  /// construction sites). Data (c) OpenStreetMap contributors, ODbL.
+  static Future<List<Map<String, dynamic>>> loadOsmInfrastructure() async {
+    try {
+      final json = jsonDecode(
+        await rootBundle.loadString('assets/osm_infrastructure.json'),
+      );
+      if (json is Map<String, dynamic>) {
+        return _optionalList(json['infrastructure']);
+      }
+    } catch (_) {
+      // Asset missing from this build or unreadable: use the website data
+      // alone.
+    }
+    return const [];
+  }
+
+  /// [data] (the website snapshot) with the [osm] records added to its
+  /// `infrastructure` list. A website record wins over the OSM record with the
+  /// same OSM type and ID, so website edits are never overwritten.
+  static Map<String, dynamic> withOsmInfrastructure(
+    Map<String, dynamic> data,
+    List<Map<String, dynamic>> osm,
+  ) {
+    if (osm.isEmpty) return data;
+    final website = _optionalList(data['infrastructure']);
+    // "node"/"n", "way"/"w" and "relation"/"r" are the same OSM type.
+    String key(Map<String, dynamic> item) {
+      final type = '${item['osmType'] ?? ''}'.trim().toLowerCase();
+      return '${type.isEmpty ? '?' : type[0]}/${item['osmId']}';
+    }
+    final seen = {for (final item in website) key(item)};
+    return {
+      ...data,
+      'infrastructure': [
+        ...website,
+        for (final item in osm)
+          if (!seen.contains(key(item))) item,
+      ],
+    };
   }
 
   static Future<CityData> loadBundled() async {
@@ -287,7 +332,8 @@ class CityData {
         : allRemoteLots;
 
     // Website infrastructure records feed customer generating infrastructure.
-    // A kind found in the website data replaces bundled sample points of that kind.
+    // Only real, named website places are used; the bundled sample points
+    // ("Sample factory 3") are dropped, even for kinds the website has none of.
     final remoteTraffic = <TrafficSource>[];
     for (final feature in remoteInfrastructure) {
       final role = classifyInfrastructure(
@@ -331,7 +377,6 @@ class CityData {
       remoteTraffic,
       sameKind: (a, b) => a.kind == b.kind,
     );
-    final remoteTrafficKinds = {for (final s in uniqueTraffic) s.kind};
 
     return CityData(
       projection: projection,
@@ -340,11 +385,7 @@ class CityData {
       businesses: remoteBusinesses,
       infrastructure: remoteInfrastructure,
       lots: remoteLots,
-      trafficSources: [
-        for (final source in trafficSources)
-          if (!remoteTrafficKinds.contains(source.kind)) source,
-        ...uniqueTraffic,
-      ],
+      trafficSources: uniqueTraffic,
       scoringSettings: MobileScoringSettings.fromRemote(
         _asMap(
           _asMap(data['scoring'], 'scoring')['spatial'],

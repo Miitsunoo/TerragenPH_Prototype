@@ -114,7 +114,7 @@ void main() {
       expect(changed, greaterThan(10));
     });
 
-    test('Website infrastructure replaces sample points of its kind', () async {
+    test('Website infrastructure replaces all sample points', () async {
       final bundled = await CityData.loadBundled();
       final remote = bundled.withRemoteData({
         'map': {
@@ -169,10 +169,11 @@ void main() {
         (s) => s.kind == TrafficKind.church,
       );
       expect(churches.single.name, 'Real church');
-      // Kinds the website has no records for keep their sample points.
+      // Sample points are dropped, even for kinds the website has none of.
+      expect(remote.trafficSources, hasLength(1));
       expect(
-        remote.trafficSources.where((s) => s.kind == TrafficKind.market),
-        isNotEmpty,
+        remote.trafficSources.where((s) => s.name.contains('Sample')),
+        isEmpty,
       );
     });
   });

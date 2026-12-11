@@ -46,8 +46,9 @@ class AreaInfo {
   /// Places shown before "View more".
   static const collapsedCount = 5;
 
-  /// Places counted for the area scores, in metres.
-  static const radiusMeters = 1500;
+  /// Search radius, in metres: only places this close are listed, counted
+  /// and scored. Matches the 500 m radius the site scoring uses.
+  static const radiusMeters = 500;
 
   final String barangay;
 
@@ -89,7 +90,7 @@ class AreaInfo {
     return (math.sqrt(dx * dx + dy * dy) * metersPerCell).round();
   }
 
-  /// Every place in [city] near [lot], closest first.
+  /// Every place in [city] within [radiusMeters] of [lot], closest first.
   static List<NearbyPlace> nearbyPlaces(CityData city, CommercialLot lot) {
     final places = <NearbyPlace>[
       for (final school in city.schools)
@@ -105,7 +106,9 @@ class AreaInfo {
             category: categoryByKind[source.kind]!,
             meters: _metersBetween(lot, source),
           ),
-    ]..sort((a, b) => a.meters.compareTo(b.meters));
+    ]
+      ..removeWhere((p) => p.meters > radiusMeters)
+      ..sort((a, b) => a.meters.compareTo(b.meters));
     return places;
   }
 
@@ -121,11 +124,11 @@ class AreaInfo {
     if (matching.isEmpty) return 1;
     final nearest = matching.first.meters; // places are sorted
     final count = matching.where((p) => p.meters <= radiusMeters).length;
-    final closeness = nearest <= 300
+    final closeness = nearest <= 150
         ? 2.0
-        : nearest <= 600
+        : nearest <= 300
         ? 1.5
-        : nearest <= 1000
+        : nearest <= 400
         ? 1.0
         : nearest <= radiusMeters
         ? 0.5

@@ -1,11 +1,30 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// A write that Firestore accepted locally but could not confirm with the
+/// server in time, usually because the device is offline. Firestore keeps the
+/// write queued and delivers it once the connection returns.
+class InquiryPendingException implements Exception {
+  const InquiryPendingException(this.docId);
+
+  /// The inquiry document the queued write belongs to.
+  final String docId;
+}
 
 /// Sends space inquiries to the website's owner portal through Firestore.
 ///
-/// The app can only create a pending inquiry (or withdraw one the website has
-/// not imported yet); the website imports it into MySQL for the space owner.
+/// The app creates a pending inquiry, and can withdraw it at any time. The
+/// website imports new inquiries into MySQL for the space owner, and also
+/// imports withdrawals (documents with `withdrawn == true` and
+/// `withdrawalImported == false`) so an unsent inquiry disappears from the
+/// owner portal even after it was delivered.
 class InquiryService {
   const InquiryService._();
+
+  /// How long to wait for Firestore to confirm a write before telling the
+  /// user it is queued. Without this the button spins forever offline.
+  static const writeTimeout = Duration(seconds: 12);
 
   static final _collection = FirebaseFirestore.instance.collection('inquiries');
 
@@ -34,7 +53,7 @@ class InquiryService {
     required String message,
   }) async {
     final doc = _collection.doc();
-    await doc.set({
+    final write = doc.set({
       'lotId': lotId,
       'name': name.trim(),
       'email': email.trim(),
@@ -44,13 +63,28 @@ class InquiryService {
       'withdrawn': false,
       'createdAt': FieldValue.serverTimestamp(),
     });
+    try {
+      await write.timeout(writeTimeout);
+    } on TimeoutException {
+      throw InquiryPendingException(doc.id);
+    }
     return doc.id;
   }
 
-  /// Withdraws an inquiry that the website has not imported yet.
-  /// Throws if it was already delivered to the owner.
-  static Future<void> withdraw(String docId) =>
-      _collection.doc(docId).update({'withdrawn': true});
+  /// Withdraws (unsends) an inquiry, whether or not the website has imported
+  /// it yet. The website removes it from the owner's portal on its next pull.
+  static Future<void> withdraw(String docId) async {
+    final write = _collection.doc(docId).update({
+      'withdrawn': true,
+      'withdrawnAt': FieldValue.serverTimestamp(),
+      'withdrawalImported': false,
+    });
+    try {
+      await write.timeout(writeTimeout);
+    } on TimeoutException {
+      throw InquiryPendingException(docId);
+    }
+  }
 
   /// Sends a follow-up chat message for an inquiry. Returns the message's
   /// Firestore document ID, which also identifies it in the thread once the

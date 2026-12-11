@@ -1603,10 +1603,11 @@ class _AppHomePageState extends State<_AppHomePage> {
       return 'This listing has no linked owner portal ID and cannot receive inquiries yet.';
     }
     _inquiryBusy.add(index);
+    var message = '';
     try {
       if (sent) {
         final resident = widget.resident;
-        final message =
+        message =
             "Hi, I'm interested in your ${lot.type.toLowerCase()} in "
             '${lot.barangay}. I plan to open a '
             '${_profile.offerLabel.toLowerCase()}. Is it still available?';
@@ -1617,29 +1618,35 @@ class _AppHomePageState extends State<_AppHomePage> {
           phone: resident.phone,
           message: message,
         );
-        _inquiryDocs[index] = docId;
-        // The first message uses the inquiry's own ID in the website thread.
-        _pendingChat[docId] = [
-          ChatMessage(
-            id: docId,
-            fromOwner: false,
-            body: message,
-            sentAt: DateTime.now(),
-          ),
-        ];
-        unawaited(_persistInquiries());
+        _recordSent(index, docId, message);
       } else {
         final docId = _inquiryDocs[index];
         if (docId != null) await InquiryService.withdraw(docId);
-        _inquiryDocs.remove(index);
-        if (docId != null) _pendingChat.remove(docId);
-        unawaited(_persistInquiries());
+        _recordUnsent(index);
       }
       if (!mounted) return null;
       setState(() => _inquiries[index] = sent);
       _showMessage(
         context,
-        sent ? 'Inquiry sent to ${lot.owner}.' : 'Inquiry unsent.',
+        sent
+            ? 'Inquiry sent to ${lot.owner}.'
+            : 'Inquiry unsent. ${lot.owner} will no longer see it.',
+      );
+      return null;
+    } on InquiryPendingException catch (pending) {
+      // Offline: Firestore queued the write and will deliver it later.
+      if (sent) {
+        _recordSent(index, pending.docId, message);
+      } else {
+        _recordUnsent(index);
+      }
+      if (!mounted) return null;
+      setState(() => _inquiries[index] = sent);
+      _showMessage(
+        context,
+        sent
+            ? 'No connection. Your inquiry will be sent when you are back online.'
+            : 'No connection. Your inquiry will be unsent when you are back online.',
       );
       return null;
     } on FirebaseException catch (error) {
@@ -1655,18 +1662,48 @@ class _AppHomePageState extends State<_AppHomePage> {
       debugPrint('Unexpected inquiry error: $error');
       debugPrintStack(stackTrace: stackTrace);
       return sent ? 'Could not send the inquiry. Please try again.' :
-          'Could not withdraw the inquiry. It may already have been delivered.';
+          'Could not unsend the inquiry. Please try again.';
     } finally {
       _inquiryBusy.remove(index);
     }
   }
 
-  void _deleteInquiry(int index) => setState(() {
-    _inquiries.remove(index);
+  void _recordSent(int index, String docId, String message) {
+    _inquiryDocs[index] = docId;
+    // The first message uses the inquiry's own ID in the website thread.
+    _pendingChat[docId] = [
+      ChatMessage(
+        id: docId,
+        fromOwner: false,
+        body: message,
+        sentAt: DateTime.now(),
+      ),
+    ];
+    unawaited(_persistInquiries());
+  }
+
+  void _recordUnsent(int index) {
     final docId = _inquiryDocs.remove(index);
     if (docId != null) _pendingChat.remove(docId);
     unawaited(_persistInquiries());
-  });
+  }
+
+  /// Deleting a sent inquiry unsends it first, so it also disappears from the
+  /// owner's portal instead of only from this device.
+  Future<void> _deleteInquiry(int index) async {
+    if (_inquiries[index] == true) {
+      final error = await _setInquiry(index, false);
+      if (error != null) {
+        if (mounted) _showMessage(context, error);
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _inquiries.remove(index);
+      _recordUnsent(index);
+    });
+  }
 
   void _openChat(int index) {
     final docId = _inquiryDocs[index];
@@ -4004,7 +4041,7 @@ class _MessagePage extends StatefulWidget {
   final Set<int> savedListings;
   final ValueChanged<int> onToggleListing;
   final Future<String?> Function(int index, bool sent) onSetInquiry;
-  final ValueChanged<int> onDeleteInquiry;
+  final Future<void> Function(int index) onDeleteInquiry;
 
   @override
   State<_MessagePage> createState() => _MessagePageState();
@@ -4695,7 +4732,7 @@ class _ListingDetailsPageState extends State<_ListingDetailsPage> {
                           widget.onSelectCategory?.call(category);
                         },
                       ),
-                      _heading("What's nearby"),
+                      _heading("What's nearby · within ${AreaInfo.radiusMeters} m"),
                       _NearbyList(
                         places: _area.nearby,
                         expanded: _showAllNearby,
@@ -6179,7 +6216,7 @@ class _NearbyList extends StatelessWidget {
   Widget build(BuildContext context) {
     if (places.isEmpty) {
       return const Text(
-        'No places on record near this listing yet.',
+        'No establishments within ${AreaInfo.radiusMeters} m of this listing.',
         style: TextStyle(color: mute, fontSize: 12.5),
       );
     }

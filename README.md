@@ -116,8 +116,8 @@ The map boundaries and sample school, business, lot, and foot-traffic source
 (`trafficSources`) records are bundled in
 `assets/city_data.json`. When the website's `infrastructure` records are
 available, each record is classified from its OSM tags, amenity, subcategory or
-name (see `classifyInfrastructure`). A kind found there replaces the bundled
-sample points of that kind; kinds it has no records for keep the samples. The
+name (see `classifyInfrastructure`). Only named website records are used: the
+bundled sample points are dropped, even for kinds with no website records. The
 point-of-interest records are prototype data, not verified city-office
 listings. The website's Firestore snapshot also carries the
 complete `osm_infrastructure` records and their optional grid mapping metadata.
@@ -130,3 +130,13 @@ Run the app with `flutter run`. The demo sign-in is:
 - Password: `password`
 
 Run the tests with `flutter test`.
+
+## OpenStreetMap infrastructure
+
+`assets/osm_infrastructure.json` holds 1,151 named places in Valenzuela City
+exported from OpenStreetMap with Overpass Turbo. `CityData.load()` adds them to
+the website's `infrastructure` list (a website record with the same OSM type and
+ID wins), and they go through the same `classifyInfrastructure` rules. Refresh
+the file by re-running the Overpass query and converting the GeoJSON export.
+Data (c) OpenStreetMap contributors, available under the ODbL 1.0
+(https://www.openstreetmap.org/copyright).

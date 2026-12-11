@@ -8,9 +8,11 @@ service cloud.firestore {
     }
 
     // Inquiries sent from the mobile app to space owners. Clients can only
-    // create a well-formed pending inquiry, or withdraw one that the website
-    // has not imported yet. They cannot read, list or delete inquiries; only
-    // the website's service account does that.
+    // create a well-formed pending inquiry, or withdraw (unsend) it, before or
+    // after the website imported it. A withdrawal sets withdrawn, withdrawnAt
+    // and withdrawalImported = false; the website's pull removes the inquiry
+    // from MySQL and sets withdrawalImported = true. Clients cannot read, list
+    // or delete inquiries; only the website's service account does that.
     match /inquiries/{inquiryId} {
       allow read, delete: if false;
       allow create: if request.resource.data.keys().hasOnly(
@@ -29,9 +31,11 @@ service cloud.firestore {
         && request.resource.data.imported == false
         && request.resource.data.withdrawn == false
         && request.resource.data.createdAt == request.time;
-      allow update: if resource.data.imported == false
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['withdrawn'])
-        && request.resource.data.withdrawn is bool;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['withdrawn', 'withdrawnAt', 'withdrawalImported'])
+        && request.resource.data.withdrawn == true
+        && request.resource.data.withdrawnAt == request.time
+        && request.resource.data.withdrawalImported == false;
     }
 
     // Conversation for one inquiry, published by the website. Clients can read a

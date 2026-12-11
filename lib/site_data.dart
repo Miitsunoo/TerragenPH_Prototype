@@ -1039,10 +1039,10 @@ bool pointInRing(Offset point, List<Offset> ring) {
   return inside;
 }
 
-const int gridColumns = 24;
-const int gridRows = 28;
-const double gridCellSize = 15.815;
-const double metersPerCell = 500;
+const int gridColumns = 23;
+const int gridRows = 27;
+const double gridCellSize = 16.1;
+const double metersPerCell = 510;
 
 /// Made-up owner details for listings that arrive without any.
 class DummyOwner {

@@ -2679,21 +2679,24 @@ class _CityMapPainter extends CustomPainter {
   }
 
   Path _cellPath(SiteCell cell) {
-    final left = cell.x * gridCellSize + 1;
-    final top = cell.y * gridCellSize + 1;
-    final right = (cell.x + 1) * gridCellSize - 1;
-    final bottom = (cell.y + 1) * gridCellSize - 1;
-    final topLeft = _screenPoint(Offset(left, top));
-    final topRight = _screenPoint(Offset(right, top));
-    final bottomRight = _screenPoint(Offset(right, bottom));
-    final bottomLeft = _screenPoint(Offset(left, bottom));
-    return Path()
-      ..moveTo(topLeft.dx, topLeft.dy)
-      ..lineTo(topRight.dx, topRight.dy)
-      ..lineTo(bottomRight.dx, bottomRight.dy)
-      ..lineTo(bottomLeft.dx, bottomLeft.dy)
-      ..close();
-  }
+  // Use the full cell bounds so adjacent grid cells touch without gaps.
+  final left = cell.x * gridCellSize;
+  final top = cell.y * gridCellSize;
+  final right = (cell.x + 1) * gridCellSize;
+  final bottom = (cell.y + 1) * gridCellSize;
+
+  final topLeft = _screenPoint(Offset(left, top));
+  final topRight = _screenPoint(Offset(right, top));
+  final bottomRight = _screenPoint(Offset(right, bottom));
+  final bottomLeft = _screenPoint(Offset(left, bottom));
+
+  return Path()
+    ..moveTo(topLeft.dx, topLeft.dy)
+    ..lineTo(topRight.dx, topRight.dy)
+    ..lineTo(bottomRight.dx, bottomRight.dy)
+    ..lineTo(bottomLeft.dx, bottomLeft.dy)
+    ..close();
+}
 
   @override
   void paint(Canvas canvas, Size size) {

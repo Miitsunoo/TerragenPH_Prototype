@@ -157,6 +157,7 @@ class SiteScorer {
         ? null
         : (point) => activeProfile.competitorWeight(
             point is FoodBusiness ? point.type : '',
+            point is FoodBusiness ? point.itemsSold : '',
           );
     final double Function(CityPoint)? lotWeightOf = activeProfile == null
         ? null

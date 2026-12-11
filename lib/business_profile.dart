@@ -146,7 +146,20 @@ class BusinessProfile {
   /// records ("Food store") count fully for food businesses and at
   /// [BusinessType.otherStoreWeight] for everything else. Other known food
   /// types count lightly.
-  double competitorWeight(String storeType) {
+  double competitorWeight(String storeType, [String itemsSold = '']) {
+    String normalize(String value) => value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+    final key = normalize(storeType);
+    final offered = itemsSold.split(RegExp(r'[,;\\n]')).map(normalize).where((v) => v.isNotEmpty).toSet();
+    if (!type.isOther && products.any((p) => offered.contains(normalize(p)))) return 1.0;
+    for (final candidate in businessTypes) {
+      if (key == normalize(candidate.id) || key == normalize(candidate.label)) {
+        if (candidate.id == type.id && !type.isOther) return 1.0;
+        if (!candidate.category.isFood) return type.otherStoreWeight;
+      }
+    }
+    for (final known in knownFoodTypes) {
+      if (key == normalize(known)) { storeType = known; break; }
+    }
     if (type.isOther) {
       return knownFoodTypes.contains(storeType) ? _otherCompetitorWeight : 1.0;
     }

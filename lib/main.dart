@@ -2671,7 +2671,7 @@ class _CityMapPainter extends CustomPainter {
   /// Blocks outside the preferred barangay that are suggested as alternatives.
   /// They are drawn at their city-wide heat with an outline.
   final Set<String> alternativeIds;
-  final bool Function(String storeType) isDirectCompetitor;
+  final bool Function(String storeType, String itemsSold) isDirectCompetitor;
 
   Offset _screenPoint(Offset point) {
     final screen = camera.latLngToScreenPoint(_toLatLng(city.projection, point));
@@ -2809,7 +2809,7 @@ class _CityMapPainter extends CustomPainter {
         canvas.drawPath(
           path,
           Paint()
-            ..color = isDirectCompetitor(business.type) ? ink : Colors.white,
+            ..color = isDirectCompetitor(business.type, business.itemsSold) ? ink : Colors.white,
         );
         canvas.drawPath(
           path,

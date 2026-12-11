@@ -237,14 +237,20 @@ class CityData {
     ) {
       final item = _asMap(value, 'foodStores[]');
       final point = makePoint(item, 'foodStores[]');
+      final lat = item['latitude'];
+      final lng = item['longitude'];
+      final location = lat is num && lng is num
+          ? projection.project(lat.toDouble(), lng.toDouble()) : point.location;
       return FoodBusiness(
         id: point.id,
         name: point.name,
         barangay: point.barangay,
-        location: point.location,
-        cellX: point.cellX,
-        cellY: point.cellY,
-        type: 'Food store',
+        location: location,
+        cellX: location.dx / gridCellSize,
+        cellY: location.dy / gridCellSize,
+        type: (item['businessType']?.toString().trim().isNotEmpty ?? false)
+            ? item['businessType'].toString().trim() : 'Food store',
+        itemsSold: item['itemsSold']?.toString() ?? '',
       );
     }).toList();
     final remoteInfrastructure =
@@ -833,9 +839,11 @@ class FoodBusiness extends CityPoint {
     required super.cellX,
     required super.cellY,
     required this.type,
+    this.itemsSold = '',
   });
 
   final String type;
+  final String itemsSold;
 
   factory FoodBusiness.fromJson(
     Map<String, dynamic> json,
@@ -853,6 +861,7 @@ class FoodBusiness extends CityPoint {
       cellX: point.dx / gridCellSize,
       cellY: point.dy / gridCellSize,
       type: json['type'] as String,
+      itemsSold: json['itemsSold']?.toString() ?? '',
     );
   }
 }
